@@ -1,0 +1,2660 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Champions Lab & Log</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter + Noto Sans JP フォント -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+JP:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      background-color: #0b1120;
+      color: #f8fafc;
+      margin: 0;
+      padding-bottom: calc(74px + var(--safe-bottom));
+      overscroll-behavior-y: none;
+    }
+    /* 3色グラフィカル体力バー（残HP＋乱数幅＋確定削れ） */
+    .hp-bar {
+      position: relative;
+      height: 24px;
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      background: #1e293b;
+      border: 1px solid #334155;
+    }
+    .hp-seg {
+      height: 100%;
+      transition: width 0.12s ease-out;
+    }
+    .hp-cut {
+      height: 100%;
+      background: repeating-linear-gradient(
+        45deg,
+        rgba(220, 38, 38, 0.72),
+        rgba(220, 38, 38, 0.72) 5px,
+        rgba(153, 27, 27, 0.72) 5px,
+        rgba(153, 27, 27, 0.72) 10px
+      );
+      transition: width 0.12s ease-out;
+    }
+    .hp-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #ffffff;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    .hp-tick-20 { position: absolute; left: 20%; top: 0; bottom: 0; border-left: 1px dashed rgba(255,255,255,0.28); pointer-events: none; }
+    .hp-tick-50 { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px dashed rgba(255,255,255,0.28); pointer-events: none; }
+
+    /* スクロールバー非表示（横スクロールチップ用） */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* スライダーのタッチ操作性改善 */
+    input[type="range"] {
+      height: 24px;
+      cursor: pointer;
+    }
+
+    /* ボトムナビ安全領域 */
+    .bottom-nav {
+      padding-bottom: var(--safe-bottom);
+    }
+
+    /* トーストアニメーション */
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-anim {
+      animation: slideUpFade 0.18s ease-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- ======================================================================
+       上部固定ヘッダー
+       ====================================================================== -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-sm shadow shrink-0">⚡</div>
+        <div class="min-w-0">
+          <h1 class="text-sm font-extrabold text-white tracking-tight truncate">Champions Lab & Log</h1>
+          <div id="headerSyncSub" class="text-[10px] font-semibold text-amber-300 truncate">デモモード（⚙️からGAS URLを設定）</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="syncUserDataFromGas(false)" id="quickSyncBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-sky-300 border border-slate-700 text-xs font-bold transition" title="最新データを再読込">
+          🔄 同期
+        </button>
+        <button onclick="openSettingsModal()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 border border-slate-700 text-xs font-bold transition">
+          ⚙️ 設定
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- トースト通知エリア（alert不使用） -->
+  <div id="toastArea" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ======================================================================
+       メインコンテンツ領域（3タブ切替）
+       ====================================================================== -->
+  <main class="max-w-3xl mx-auto px-3 py-3">
+
+    <!-- ====================================================================
+         TAB 1: 📦 ボックス ＆ パーティ管理
+         ==================================================================== -->
+    <section id="tab-box" class="space-y-3">
+      <!-- サブ切替（ボックス / パーティ） -->
+      <div class="grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+        <button onclick="setBoxSubTab('pokemon')" id="boxSubBtn-pokemon" class="py-2 rounded-lg text-xs font-extrabold transition bg-sky-600 text-white shadow">
+          📦 育成済みボックス
+        </button>
+        <button onclick="setBoxSubTab('party')" id="boxSubBtn-party" class="py-2 rounded-lg text-xs font-extrabold transition text-slate-400">
+          ⚔️ パーティ管理
+        </button>
+      </div>
+
+      <!-- 1-A: 育成済みボックス -->
+      <div id="boxSub-pokemon" class="space-y-2.5">
+        <div class="flex items-center gap-2">
+          <input type="text" id="boxSearchInput" oninput="renderBoxTab()" placeholder="🔍 名前・型名・持物で検索..." class="flex-1 bg-slate-900 text-white text-xs font-semibold px-3 py-2.5 rounded-xl border border-slate-700 focus:border-sky-400 outline-none">
+          <button onclick="toggleBoxIssueFilter()" id="boxIssueFilterBtn" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition bg-slate-900 text-slate-300 border-slate-700 shrink-0">
+            ⚠️ 課題のみ
+          </button>
+          <button onclick="startNewPokemonInLab()" class="px-3 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white border border-emerald-400 shadow shrink-0">
+            ＋ 新規
+          </button>
+        </div>
+        <div id="boxPokemonList" class="space-y-2"></div>
+      </div>
+
+      <!-- 1-B: パーティ管理 -->
+      <div id="boxSub-party" class="hidden space-y-3">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <select id="partySelector" onchange="onSelectPartyInBox(this.value)" class="flex-1 bg-slate-800 text-white text-xs font-bold px-2.5 py-2 rounded-xl border border-sky-500/60"></select>
+            <button onclick="createBlankPartyDraft()" class="px-2.5 py-2 rounded-xl bg-slate-800 text-sky-300 border border-sky-500/50 text-xs font-bold shrink-0">＋ 新規枠</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="text" id="partyNameField" oninput="STATE.partyDraft.name = this.value" placeholder="パーティ名（例：メガバナ＋ゾロアーク軸）" class="bg-slate-950 text-white text-xs font-bold px-3 py-2 rounded-xl border border-slate-700 outline-none focus:border-sky-400">
+            <input type="text" id="partyMemoField" oninput="STATE.partyDraft.memo = this.value" placeholder="構築コンセプト・狙いメモ" class="bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-700 outline-none focus:border-sky-400">
+          </div>
+
+          <!-- 6体スロット -->
+          <div id="partyMemberSlots" class="space-y-1.5"></div>
+
+          <!-- ミニ一貫性＆S診断 -->
+          <div id="partyQuickDiag" class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-[11px] space-y-1"></div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button onclick="saveCurrentParty(false)" class="py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white text-xs font-extrabold border border-emerald-400">
+              💾 上書き保存
+            </button>
+            <button onclick="saveCurrentParty(true)" class="py-2.5 rounded-xl bg-amber-700 hover:bg-amber-600 active:scale-95 text-white text-xs font-extrabold border border-amber-400">
+              📤 新規PT登録
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         TAB 2: 🔬 育成・調整ラボ（66pt＋正式4096分率＋マイ仮想敵＋上位スキャン）
+         ==================================================================== -->
+    <section id="tab-lab" class="hidden space-y-3">
+
+      <!-- 2-0: この個体についた実戦の課題（宿題）バナー -->
+      <div id="labIssuesBanner" class="hidden bg-amber-950/60 border border-amber-500/70 rounded-2xl p-3 space-y-2"></div>
+
+      <!-- 2-1: 個体基本スペックカード -->
+      <div class="bg-slate-900 border border-blue-500/60 rounded-2xl p-3 space-y-2.5 shadow-lg">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span id="labIdBadge" class="px-2 py-0.5 rounded-md bg-slate-800 text-sky-300 font-mono text-[11px] font-bold border border-slate-700 shrink-0">NEW</span>
+            <button onclick="openPokePickerModal('labSelf')" id="labPokePickBtn" class="text-left text-base font-extrabold text-white truncate hover:text-sky-300 flex items-center gap-1">
+              <span id="labPokeNameLabel">フシギバナ</span>
+              <span class="text-xs text-sky-400">▼</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="saveLabPokemon(false)" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white text-[11px] font-extrabold border border-emerald-400">💾 保存</button>
+            <button onclick="saveLabPokemon(true)" class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 active:scale-95 text-white text-[11px] font-extrabold border border-amber-400">＋新規</button>
+          </div>
+        </div>
+
+        <!-- 型名・性格・特性・持ち物 -->
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] text-slate-400 font-bold mb-0.5">型名</label>
+            <input type="text" id="labFormTitle" oninput="STATE.lab.formTitle = this.value" placeholder="例: 図太いHベース" class="w-full bg-slate-950 text-white text-xs font-bold px-2.5 py-2 rounded-lg border border-slate-700 outline-none focus:border-sky-400">
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 font-bold mb-0.5">性格</label>
+            <select id="labNatureSelect" onchange="STATE.lab.nature = this.value; renderLabTab()" class="w-full bg-slate-800 text-white text-xs font-bold px-2 py-2 rounded-lg border border-slate-600"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 font-bold mb-0.5">特性</label>
+            <select id="labAbilitySelect" onchange="STATE.lab.ability = this.value; renderLabTab()" class="w-full bg-slate-800 text-white text-xs font-bold px-2 py-2 rounded-lg border border-slate-600"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 font-bold mb-0.5">持ち物</label>
+            <button onclick="openItemPickerModal()" id="labItemBtn" class="w-full text-left bg-slate-800 text-amber-200 text-xs font-bold px-2.5 py-2 rounded-lg border border-slate-600 truncate">フシギバナイト</button>
+          </div>
+        </div>
+
+        <!-- 戦闘条件バー（メガ・ランク・天候・壁・任意倍率） -->
+        <div class="flex flex-wrap items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl p-2 text-[11px]">
+          <label class="flex items-center gap-1 font-bold text-amber-300 cursor-pointer">
+            <input type="checkbox" id="labMegaCheck" checked onchange="STATE.labCond.useMega = this.checked; renderLabTab()" class="accent-amber-400">
+            メガ時
+          </label>
+          <select onchange="STATE.labCond.atkRank = Number(this.value); renderLabTab()" id="labAtkRank" class="bg-slate-800 text-white rounded px-1.5 py-1 border border-slate-700 font-bold">
+            <option value="2">攻+2</option><option value="1">攻+1</option><option value="0" selected>攻±0</option><option value="-1">攻-1</option>
+          </select>
+          <select onchange="STATE.labCond.spdRank = Number(this.value); renderLabTab()" id="labSpdRank" class="bg-slate-800 text-white rounded px-1.5 py-1 border border-slate-700 font-bold">
+            <option value="2">S+2</option><option value="1">S+1</option><option value="0" selected>S±0</option><option value="-1">S-1</option>
+          </select>
+          <select onchange="STATE.labCond.weather = this.value; renderLabTab()" id="labWeather" class="bg-slate-800 text-white rounded px-1.5 py-1 border border-slate-700 font-bold">
+            <option value="none">天候なし</option><option value="sun">☀️晴れ</option><option value="rain">🌧️雨</option><option value="sand">🏜️砂嵐</option><option value="snow">❄️雪</option>
+          </select>
+          <label class="flex items-center gap-1 text-slate-300 cursor-pointer">
+            <input type="checkbox" id="labWallCheck" onchange="STATE.labCond.hasWall = this.checked; renderLabTab()" class="accent-sky-400">
+            壁
+          </label>
+          <select onchange="STATE.labCond.customMult = Number(this.value); renderLabTab()" id="labCustomMult" class="bg-slate-800 text-sky-300 rounded px-1.5 py-1 border border-sky-700/60 font-bold" title="新特性などの手動ダメージ倍率補正">
+            <option value="1" selected>任意×1.0</option>
+            <option value="1.2">×1.2</option>
+            <option value="1.3">×1.3</option>
+            <option value="1.5">×1.5</option>
+            <option value="2">×2.0</option>
+            <option value="0.75">×0.75</option>
+            <option value="0.5">×0.5</option>
+          </select>
+        </div>
+
+        <!-- 66pt サマリー ＆ Sライン逆算＆多目的ソルバー -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-emerald-500/40 rounded-xl px-3 py-2">
+          <span id="labPtCounter" class="text-xs font-extrabold text-emerald-400">配分計: 66 / 66 pt</span>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="openSpeedHelperModal()" class="px-2 py-1 rounded-lg bg-indigo-700 text-white text-[10.5px] font-bold border border-indigo-400">⚡ S逆算</button>
+            <button onclick="runLabMultiSolver('balanced')" class="px-2 py-1 rounded-lg bg-emerald-700 text-white text-[10.5px] font-bold border border-emerald-400">🎯 自動最適</button>
+            <button onclick="resetUnlockedLabPts()" class="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10.5px] font-bold border border-slate-600">0リセット</button>
+          </div>
+        </div>
+
+        <!-- H〜S 1刻みスライダー群 -->
+        <div id="labSlidersContainer" class="space-y-1.5"></div>
+
+        <!-- 耐久指数＆実効Sフッター -->
+        <div id="labBulkFooter" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-[11px] font-bold text-slate-300 flex flex-wrap justify-between gap-1"></div>
+
+        <!-- 採用技4枠（タップで2文字検索モーダル） -->
+        <div>
+          <div class="text-[10.5px] font-bold text-slate-400 mb-1">採用技（タップして2文字検索・0秒選択）</div>
+          <div id="labMovesGrid" class="grid grid-cols-2 gap-1.5"></div>
+        </div>
+
+        <!-- 調整意図メモ -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-[10.5px] font-bold text-amber-300">📝 調整意図・立ち回りメモ</label>
+            <button onclick="appendStatLineToMemo()" class="text-[10px] font-bold text-sky-300 underline">＋現在配分を追記</button>
+          </div>
+          <textarea id="labMemoInput" rows="2" oninput="STATE.lab.memo = this.value" placeholder="例：準速60族抜き。H32-D0アシレーヌをギガドレ確2。" class="w-full bg-slate-950 text-slate-100 text-xs px-2.5 py-2 rounded-xl border border-slate-700 focus:border-amber-400 outline-none"></textarea>
+        </div>
+
+        <div class="flex justify-between items-center pt-1">
+          <button onclick="copyLabAiPrompt()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold">
+            🤖 AI調整相談コピー
+          </button>
+          <button onclick="confirmDeleteLabPokemon()" id="labDeleteBtn" class="px-2.5 py-1.5 rounded-lg bg-rose-950/60 text-rose-300 border border-rose-500/40 text-[11px] font-bold">
+            🗑️ この個体を削除
+          </button>
+        </div>
+      </div>
+
+      <!-- 2-2: 2モード仮想敵エリア（①マイ仮想敵ボード / ②環境上位スキャン） -->
+      <div class="bg-slate-900 border border-cyan-500/50 rounded-2xl p-3 space-y-2.5 shadow-lg">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 flex-1 min-w-[210px]">
+            <button onclick="setLabEnemyMode('board')" id="enemyModeBtn-board" class="py-1.5 rounded-lg text-[11.5px] font-extrabold transition bg-cyan-600 text-white">
+              ⭐ マイ仮想敵
+            </button>
+            <button onclick="setLabEnemyMode('scan')" id="enemyModeBtn-scan" class="py-1.5 rounded-lg text-[11.5px] font-extrabold transition text-slate-400">
+              📡 上位スキャン
+            </button>
+          </div>
+          <button onclick="openMetaPasteModal()" class="px-2.5 py-2 rounded-xl bg-indigo-900/80 hover:bg-indigo-800 text-indigo-200 border border-indigo-400/60 text-[11px] font-bold shrink-0">
+            📋 DB貼付取込
+          </button>
+        </div>
+
+        <!-- モード①：個体別・マイ仮想敵ボード -->
+        <div id="labEnemy-board" class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span id="virtualEnemyCountLabel" class="text-[11px] text-slate-400 font-bold">この個体の仮想敵: 0体</span>
+            <div class="flex gap-1.5">
+              <button onclick="openMultiEnemyModal()" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-95 text-white text-xs font-extrabold border border-sky-400 shadow">
+                ＋ 仮想敵を追加
+              </button>
+              <button onclick="saveVirtualEnemiesToGas()" class="px-2.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-emerald-100 text-xs font-bold border border-emerald-500/60">
+                💾 敵保存
+              </button>
+            </div>
+          </div>
+          <div id="virtualEnemyCards" class="space-y-2.5"></div>
+        </div>
+
+        <!-- モード②：環境上位スキャン（ボーダー自動抽出） -->
+        <div id="labEnemy-scan" class="hidden space-y-2.5">
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            <button onclick="setScanFilter('defBorder')" id="scanBtn-defBorder" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold border shrink-0 bg-rose-700 text-white border-rose-400">⚠️ 耐久ボーダー(80-125%)</button>
+            <button onclick="setScanFilter('atkBorder')" id="scanBtn-atkBorder" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold border shrink-0 bg-slate-800 text-slate-300 border-slate-700">🎯 火力ボーダー(確1/確2際)</button>
+            <button onclick="setScanFilter('spdNear')" id="scanBtn-spdNear" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold border shrink-0 bg-slate-800 text-slate-300 border-slate-700">⚡ Sライン付近(±15)</button>
+            <button onclick="setScanFilter('all')" id="scanBtn-all" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold border shrink-0 bg-slate-800 text-slate-300 border-slate-700">📋 上位一覧</button>
+          </div>
+          <div class="text-[10.5px] text-slate-400">
+            現在の66pt配分でボーダー付近の環境上位型を自動抽出します。「＋追加」でマイ仮想敵へ登録できます。
+          </div>
+          <div id="metaScanResults" class="space-y-1.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         TAB 3: 📝 対戦振り返りログ ＆ NotebookLM連携
+         ==================================================================== -->
+    <section id="tab-log" class="hidden space-y-3">
+
+      <!-- 3-1: NotebookLM & Gemini 1タップ同期カード -->
+      <div class="bg-gradient-to-br from-indigo-950/90 to-slate-900 border border-indigo-500/60 rounded-2xl p-3 space-y-2 shadow-lg">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-extrabold text-indigo-200">🤖 NotebookLM / Gemini 振り返り連携</div>
+            <div id="logAnalyticsMini" class="text-[11px] text-slate-300 mt-0.5">累計 0戦 0勝（勝率 -%）</div>
+          </div>
+          <button onclick="exportNotebookLmReport()" id="notebookExportBtn" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-extrabold border border-indigo-400 shadow shrink-0">
+            📄 Doc更新
+          </button>
+        </div>
+        <div id="notebookDocLinkArea" class="hidden text-[11px] bg-slate-950/80 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+          <a id="notebookDocAnchor" href="#" target="_blank" rel="noopener" class="text-sky-300 underline font-bold truncate">Googleドキュメントを開く ↗</a>
+          <span class="text-emerald-400 text-[10px] font-bold shrink-0">同期完了</span>
+        </div>
+        <button onclick="copyRecentLogsForGemini()" class="w-full py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold">
+          📋 直近10戦＋構築データをGemini相談用にコピー
+        </button>
+      </div>
+
+      <!-- 3-2: 試合記録フォーム（30秒スマホ入力） -->
+      <div class="bg-slate-900 border border-emerald-500/50 rounded-2xl p-3 space-y-2.5 shadow-lg">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-extrabold text-emerald-300">📝 新しい試合を記録</h2>
+          <select id="logPartySelect" onchange="onLogPartyChange(this.value)" class="bg-slate-800 text-white text-[11px] font-bold px-2 py-1 rounded-lg border border-slate-600 max-w-[180px]"></select>
+        </div>
+
+        <!-- 勝敗 ＆ 初手判定 -->
+        <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button onclick="setLogWinLose('WIN')" id="logWlBtn-WIN" class="py-2 rounded-lg text-xs font-extrabold bg-emerald-600 text-white">🏆 WIN</button>
+            <button onclick="setLogWinLose('LOSE')" id="logWlBtn-LOSE" class="py-2 rounded-lg text-xs font-extrabold text-slate-400">💀 LOSE</button>
+          </div>
+          <div class="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button onclick="setLogLeadRes('出し勝ち')" id="logLrBtn-出し勝ち" class="py-2 rounded-lg text-[10.5px] font-extrabold text-slate-400">勝</button>
+            <button onclick="setLogLeadRes('五分')" id="logLrBtn-五分" class="py-2 rounded-lg text-[10.5px] font-extrabold bg-amber-600 text-white">五分</button>
+            <button onclick="setLogLeadRes('出し負け')" id="logLrBtn-出し負け" class="py-2 rounded-lg text-[10.5px] font-extrabold text-slate-400">負</button>
+          </div>
+        </div>
+
+        <!-- 相手6体 1セル一括クイック入力 -->
+        <div>
+          <label class="block text-[10.5px] font-bold text-slate-400 mb-1">相手6体（スペース・読点区切りで一括入力OK／タップで選出・先発指定）</label>
+          <div class="flex gap-1.5">
+            <input type="text" id="logOppBulkInput" placeholder="例: ガブリアス アシレーヌ ルカリオ カバルドン..." class="flex-1 bg-slate-950 text-amber-200 text-xs font-bold px-3 py-2 rounded-xl border border-slate-700 focus:border-amber-400 outline-none">
+            <button onclick="applyLogOppBulk()" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold shrink-0">反映</button>
+          </div>
+        </div>
+
+        <!-- 相手6体チップ（タップで選出、長押し/ボタンで先発） -->
+        <div id="logOppChipsGrid" class="grid grid-cols-3 gap-1.5"></div>
+
+        <!-- 自軍選出＆先発チップ -->
+        <div>
+          <label class="block text-[10.5px] font-bold text-slate-400 mb-1">自軍選出（タップで選出3体 / 🚩ボタンで先発）</label>
+          <div id="logSelfChipsGrid" class="grid grid-cols-3 gap-1.5"></div>
+        </div>
+
+        <!-- 課題タグ ＆ 課題対象個体（育成ラボへの宿題連携） -->
+        <div class="space-y-1.5">
+          <label class="block text-[10.5px] font-bold text-amber-300">🏷️ 振り返りタグ（最大2つ）＆ 調整宿題の紐づけ個体</label>
+          <div id="logTagChips" class="flex flex-wrap gap-1.5"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <select id="logIssueTargetSelect" onchange="STATE.logDraft.issueTargetId = this.value" class="bg-slate-800 text-amber-200 text-xs font-bold px-2.5 py-2 rounded-xl border border-amber-500/50">
+              <option value="">宿題対象個体: なし（記録のみ）</option>
+            </select>
+            <input type="text" id="logOppLockedNote" oninput="STATE.logDraft.oppLockedStr = this.value" placeholder="判明型メモ（例: ガブスカーフ / アシレチョッキ）" class="bg-slate-950 text-white text-xs px-2.5 py-2 rounded-xl border border-slate-700 outline-none">
+          </div>
+          <textarea id="logMemoField" rows="2" oninput="STATE.logDraft.memo = this.value" placeholder="振り返り・相手目線メモ（例：ガブの地震が乱1で落ちた。相手視点はこちらのバナが重く初手リザYを合わせられた）" class="w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-700 focus:border-emerald-400 outline-none"></textarea>
+        </div>
+
+        <button onclick="submitNewBattleLog()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-sm font-extrabold border border-emerald-400 shadow-lg">
+          💾 この試合ログを保存する
+        </button>
+      </div>
+
+      <!-- 3-3: 対戦ログ履歴 ＆ 「🔬この対面をラボで検証」 -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-extrabold text-slate-300">📚 対戦ログ履歴（タップでラボ検証へ即展開）</h3>
+          <button onclick="toggleLogUnresolvedOnly()" id="logUnresolvedFilterBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-slate-900 text-slate-300 border-slate-700">
+            ⚠️ 未解決課題のみ
+          </button>
+        </div>
+        <div id="battleLogsList" class="space-y-2"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ======================================================================
+       下部固定 3タブナビゲーションバー（スマホ親指操作最適化）
+       ====================================================================== -->
+  <nav class="bottom-nav fixed bottom-0 left-0 right-0 z-30 bg-slate-900/95 backdrop-blur border-t border-slate-800">
+    <div class="max-w-3xl mx-auto grid grid-cols-3">
+      <button onclick="switchMainTab('box')" id="navBtn-box" class="py-2.5 flex flex-col items-center gap-0.5 text-sky-400 font-extrabold transition">
+        <span class="text-lg leading-none">📦</span>
+        <span class="text-[10.5px]">ボックス・PT</span>
+      </button>
+      <button onclick="switchMainTab('lab')" id="navBtn-lab" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-400 font-bold transition">
+        <span class="text-lg leading-none">🔬</span>
+        <span class="text-[10.5px]">調整ラボ</span>
+      </button>
+      <button onclick="switchMainTab('log')" id="navBtn-log" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-400 font-bold transition">
+        <span class="text-lg leading-none">📝</span>
+        <span class="text-[10.5px]">振り返りログ</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ======================================================================
+       各種モーダル（設定・ポケモン検索・技検索・持物検索・仮想敵一括追加・DB貼付・S逆算・確認）
+       ====================================================================== -->
+
+  <!-- モーダル1: ⚙️ API設定 ＆ マスタキャッシュ管理 -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-t-3xl sm:rounded-2xl w-full max-w-lg p-4 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <h2 class="text-sm font-extrabold text-white">⚙️ GAS API接続 ＆ キャッシュ設定</h2>
+        <button onclick="closeModal('settingsModal')" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <div class="space-y-2">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Step 1 で発行した GAS ウェブアプリURL</label>
+          <input type="url" id="settingGasUrl" placeholder="https://script.google.com/macros/s/....../exec" class="w-full bg-slate-950 text-sky-200 text-xs px-3 py-2.5 rounded-xl border border-slate-700 focus:border-sky-400 outline-none">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">合言葉（API_PASSCODEを設定した場合のみ）</label>
+          <input type="password" id="settingPasscode" placeholder="空欄のままでOK" class="w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-700 outline-none">
+        </div>
+        <button onclick="saveSettingsAndSyncAll()" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold border border-sky-400">
+          🔗 保存して全データを同期する
+        </button>
+      </div>
+      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2 text-xs">
+        <div class="font-bold text-slate-300">📦 スマホキャッシュ状況</div>
+        <div id="cacheInfoText" class="text-[11px] text-slate-400 leading-relaxed">-</div>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button onclick="syncMastersFromGas()" class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-bold text-[11px]">
+            🔄 マスタのみ再取得
+          </button>
+          <button onclick="syncUserDataFromGas(true)" class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40 font-bold text-[11px]">
+            🔄 育成・ログのみ再取得
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル2: 汎用検索ピッカー（ポケモン / 技 / 持ち物） -->
+  <div id="pickerModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-t-3xl sm:rounded-2xl w-full max-w-lg p-4 flex flex-col max-h-[85vh]">
+      <div class="flex items-center justify-between pb-2">
+        <h2 id="pickerModalTitle" class="text-sm font-extrabold text-white">選択</h2>
+        <button onclick="closeModal('pickerModal')" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <input type="text" id="pickerSearchInput" oninput="renderPickerList()" placeholder="🔍 ひらがな・カタカナで絞り込み..." class="w-full bg-slate-950 text-white text-sm font-bold px-3 py-2.5 rounded-xl border border-sky-500/60 outline-none mb-2.5">
+      <div id="pickerListContainer" class="flex-1 overflow-y-auto space-y-1.5 pr-1"></div>
+    </div>
+  </div>
+
+  <!-- モーダル3: 仮想敵ポチポチ複数追加モーダル（全キャラ対応） -->
+  <div id="multiEnemyModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-cyan-500/60 rounded-t-3xl sm:rounded-2xl w-full max-w-lg p-4 flex flex-col max-h-[88vh]">
+      <div class="flex items-center justify-between pb-2">
+        <h2 class="text-sm font-extrabold text-cyan-300">＋ 仮想敵をまとめて追加（何体でもOK）</h2>
+        <button onclick="closeModal('multiEnemyModal')" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <div class="flex gap-1.5 mb-2">
+        <input type="text" id="multiEnemySearch" oninput="renderMultiEnemyPicker()" placeholder="🔍 名前で検索（例: がぶ / あしれ）" class="flex-1 bg-slate-950 text-white text-xs font-bold px-3 py-2 rounded-xl border border-slate-700 outline-none focus:border-cyan-400">
+        <button onclick="toggleMultiEnemyScope()" id="multiEnemyScopeBtn" class="px-2.5 py-2 rounded-xl text-[11px] font-bold bg-cyan-800 text-white border border-cyan-400 shrink-0">
+          ★メタ優先
+        </button>
+      </div>
+      <div id="multiEnemyList" class="flex-1 overflow-y-auto space-y-1.5 pr-1"></div>
+      <div class="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
+        <span id="multiEnemySelectedCount" class="text-xs font-bold text-amber-300">0体 選択中</span>
+        <button onclick="commitMultiEnemies()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold border border-emerald-400">
+          選択した敵を追加
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル4: 📋 バトルDB テキストコピペ1発解析 -->
+  <div id="metaPasteModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-indigo-500/60 rounded-t-3xl sm:rounded-2xl w-full max-w-lg p-4 space-y-2.5 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <h2 class="text-sm font-extrabold text-indigo-300">📋 バトルDB コピペ1発取り込み</h2>
+        <button onclick="closeModal('metaPasteModal')" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <p class="text-[11px] text-slate-300 leading-relaxed">
+        スマホで <strong>champs.pokedb.tokyo</strong> の個別ポケモンページを開き、ページ全文（または使用率データ部分）をコピーして下に貼り付けると、技TOP10・性格・持ち物・66pt配分TOP3を1秒で自動抽出します。
+      </p>
+      <textarea id="metaPasteInput" rows="5" placeholder="ここにバトルDBのテキストを貼り付け..." class="w-full bg-slate-950 text-slate-100 text-xs p-2.5 rounded-xl border border-slate-700 focus:border-indigo-400 outline-none"></textarea>
+      <button onclick="parsePastedBattleDb()" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold">
+        🔍 テキストを自動解析する
+      </button>
+      <div id="metaPastePreview" class="hidden bg-slate-950 border border-emerald-500/50 rounded-xl p-3 space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- モーダル5: ⚡ 素早さライン逆算 -->
+  <div id="speedModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-indigo-500/60 rounded-t-3xl sm:rounded-2xl w-full max-w-md p-4 space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <h2 class="text-sm font-extrabold text-indigo-300">⚡ 素早さライン逆算＆🔒S固定</h2>
+        <button onclick="closeModal('speedModal')" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <div class="space-y-2">
+        <select id="speedPresetSelect" class="w-full bg-slate-800 text-white text-xs font-bold px-3 py-2.5 rounded-xl border border-slate-600">
+          <option value="253">スカーフ最速ガブリアス (253)</option>
+          <option value="223">スカーフ準速サーフゴー (223)</option>
+          <option value="200">最速メガゲンガー (200)</option>
+          <option value="180">最速メガルカリオ (180)</option>
+          <option value="169" selected>最速ガブリアス (169)</option>
+          <option value="167">最速100族 (167)</option>
+          <option value="152">準速100族 (152)</option>
+          <option value="141">最速ヒードラン (141)</option>
+          <option value="137">準速ブリジュラス (137)</option>
+          <option value="112">準速60族 / アシレーヌ (112)</option>
+          <option value="80">無振りアシレーヌ (80)</option>
+        </select>
+        <div class="flex gap-2">
+          <input type="number" id="speedCustomNum" placeholder="任意の目標実数値S" class="flex-1 bg-slate-950 text-white text-xs font-bold px-3 py-2 rounded-xl border border-slate-700">
+          <select id="speedModeSel" class="bg-slate-800 text-white text-xs font-bold px-2.5 py-2 rounded-xl border border-slate-600">
+            <option value="out">抜き (+1)</option>
+            <option value="tie">同速 (±0)</option>
+          </select>
+        </div>
+        <button onclick="applySpeedReverseCalc()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold border border-amber-400">
+          ⚡ 必要ptをセットして🔒S固定
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル6: カスタム確認ダイアログ（confirm()不使用） -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-rose-500/60 rounded-2xl w-full max-w-sm p-4 space-y-3 shadow-2xl">
+      <h3 id="confirmTitle" class="text-sm font-extrabold text-white">確認</h3>
+      <p id="confirmMessage" class="text-xs text-slate-300 leading-relaxed"></p>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button onclick="closeModal('confirmModal')" class="py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold border border-slate-700">キャンセル</button>
+        <button id="confirmOkBtn" class="py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold border border-rose-400">実行する</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ============================================================================
+// 0. Androidホーム画面追加用 PWA Manifest 動的生成
+// ============================================================================
+(function attachPwaManifest() {
+  try {
+    const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="40" fill="#0f172a"/><circle cx="96" cy="96" r="64" fill="#0284c7" opacity="0.25"/><text x="96" y="122" font-size="92" text-anchor="middle">⚡</text></svg>`;
+    const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
+    const manifest = {
+      name: 'Pokemon Champions Lab & Log',
+      short_name: 'ChampionsLab',
+      start_url: '.',
+      display: 'standalone',
+      background_color: '#0b1120',
+      theme_color: '#0f172a',
+      icons: [{ src: iconUrl, sizes: '192x192', type: 'image/svg+xml' }]
+    };
+    const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = URL.createObjectURL(blob);
+    document.head.appendChild(link);
+  } catch (e) {}
+})();
+
+// ============================================================================
+// 1. 定数（タイプ相性表・性格・デフォルトサンプルデータ）
+// ============================================================================
+const ALL_TYPES = ['ノーマル','ほのお','みず','でんき','くさ','こおり','かくとう','どく','じめん','ひこう','エスパー','むし','いわ','ゴースト','ドラゴン','あく','はがね','フェアリー'];
+const TYPE_CHART = {
+  'ノーマル': {'いわ':0.5,'ゴースト':0,'はがね':0.5},
+  'ほのお': {'ほのお':0.5,'みず':0.5,'くさ':2,'こおり':2,'むし':2,'いわ':0.5,'ドラゴン':0.5,'はがね':2},
+  'みず': {'ほのお':2,'みず':0.5,'くさ':0.5,'じめん':2,'いわ':2,'ドラゴン':0.5},
+  'でんき': {'みず':2,'でんき':0.5,'くさ':0.5,'じめん':0,'ひこう':2,'ドラゴン':0.5},
+  'くさ': {'ほのお':0.5,'みず':2,'くさ':0.5,'どく':0.5,'じめん':2,'ひこう':0.5,'むし':0.5,'いわ':2,'ドラゴン':0.5,'はがね':0.5},
+  'こおり': {'ほのお':0.5,'みず':0.5,'くさ':2,'こおり':0.5,'じめん':2,'ひこう':2,'ドラゴン':2,'はがね':0.5},
+  'かくとう': {'ノーマル':2,'こおり':2,'どく':0.5,'ひこう':0.5,'エスパー':0.5,'むし':0.5,'いわ':2,'ゴースト':0,'あく':2,'はがね':2,'フェアリー':0.5},
+  'どく': {'くさ':2,'どく':0.5,'じめん':0.5,'いわ':0.5,'ゴースト':0.5,'はがね':0,'フェアリー':2},
+  'じめん': {'ほのお':2,'でんき':2,'くさ':0.5,'どく':2,'ひこう':0,'むし':0.5,'いわ':2,'はがね':2},
+  'ひこう': {'でんき':0.5,'くさ':2,'かくとう':2,'むし':2,'いわ':0.5,'はがね':0.5},
+  'エスパー': {'かくとう':2,'どく':2,'エスパー':0.5,'あく':0,'はがね':0.5},
+  'むし': {'ほのお':0.5,'くさ':2,'かくとう':0.5,'どく':0.5,'ひこう':0.5,'エスパー':2,'ゴースト':0.5,'あく':2,'はがね':0.5,'フェアリー':0.5},
+  'いわ': {'ほのお':2,'こおり':2,'かくとう':0.5,'じめん':0.5,'ひこう':2,'むし':2,'はがね':0.5},
+  'ゴースト': {'ノーマル':0,'エスパー':2,'ゴースト':2,'あく':0.5},
+  'ドラゴン': {'ドラゴン':2,'はがね':0.5,'フェアリー':0},
+  'あく': {'かくとう':0.5,'エスパー':2,'ゴースト':2,'あく':0.5,'フェアリー':0.5},
+  'はがね': {'ほのお':0.5,'みず':0.5,'でんき':0.5,'こおり':2,'いわ':2,'はがね':0.5,'フェアリー':2},
+  'フェアリー': {'ほのお':0.5,'かくとう':2,'どく':0.5,'ドラゴン':2,'あく':2,'はがね':0.5}
+};
+
+const NATURES = {
+  'いじっぱり': { A:1.1,B:1,C:0.9,D:1,S:1, label:'いじっぱり (A↑C↓)' },
+  'ようき':     { A:1,B:1,C:0.9,D:1,S:1.1, label:'ようき (S↑C↓)' },
+  'ひかえめ':   { A:0.9,B:1,C:1.1,D:1,S:1, label:'ひかえめ (C↑A↓)' },
+  'おくびょう': { A:0.9,B:1,C:1,D:1,S:1.1, label:'おくびょう (S↑A↓)' },
+  'わんぱく':   { A:1,B:1.1,C:0.9,D:1,S:1, label:'わんぱく (B↑C↓)' },
+  'ずぶとい':   { A:0.9,B:1.1,C:1,D:1,S:1, label:'ずぶとい (B↑A↓)' },
+  'しんちょう': { A:1,B:1,C:0.9,D:1.1,S:1, label:'しんちょう (D↑C↓)' },
+  'おだやか':   { A:0.9,B:1,C:1,D:1.1,S:1, label:'おだやか (D↑A↓)' },
+  'ゆうかん':   { A:1.1,B:1,C:1,D:1,S:0.9, label:'ゆうかん (A↑S↓)' },
+  'れいせい':   { A:1,B:1,C:1.1,D:1,S:0.9, label:'れいせい (C↑S↓)' },
+  'のんき':     { A:1,B:1.1,C:1,D:1,S:0.9, label:'のんき (B↑S↓)' },
+  'なまいき':   { A:1,B:1,C:1,D:1.1,S:0.9, label:'なまいき (D↑S↓)' },
+  'むじゃき':   { A:1,B:1,C:1,D:0.9,S:1.1, label:'むじゃき (S↑D↓)' },
+  'せっかち':   { A:1,B:0.9,C:1,D:1,S:1.1, label:'せっかち (S↑B↓)' },
+  'うっかりや': { A:1,B:1,C:1.1,D:0.9,S:1, label:'うっかりや (C↑D↓)' },
+  'おっとり':   { A:1,B:0.9,C:1.1,D:1,S:1, label:'おっとり (C↑B↓)' },
+  'さみしがり': { A:1.1,B:0.9,C:1,D:1,S:1, label:'さみしがり (A↑B↓)' },
+  'やんちゃ':   { A:1.1,B:1,C:1,D:0.9,S:1, label:'やんちゃ (A↑D↓)' },
+  'まじめ':     { A:1,B:1,C:1,D:1,S:1, label:'まじめ (補正なし)' }
+};
+
+const ISSUE_TAGS = ['火力不足','耐久不足','S負け','技構成不足','先発出し負け','選出ミス','型誤認','調整が活きた','対面勝利','サイクル勝ち'];
+
+const STORAGE_KEYS = {
+  CFG: 'champs_pwa_cfg_v2',
+  MASTERS: 'champs_pwa_masters_v2',
+  USERDATA: 'champs_pwa_userdata_v2'
+};
+
+// 初回プレビュー・オフライン用デモデータ（GAS接続時に即座に実データへ置換）
+const DEMO_MASTERS = {
+  version: 'デモ内蔵マスタ',
+  zukanMap: {
+    'フシギバナ': { dexNo:'3', H:80, A:82, B:83, C:100, D:100, S:80, type1:'くさ', type2:'どく', abil1:'しんりょく', abil2:'', abil3:'ようりょくそ' },
+    'メガフシギバナ': { dexNo:'3', H:80, A:100, B:123, C:122, D:120, S:80, type1:'くさ', type2:'どく', abil1:'あついしぼう', abil2:'', abil3:'' },
+    'リザードン': { dexNo:'6', H:78, A:84, B:78, C:109, D:85, S:100, type1:'ほのお', type2:'ひこう', abil1:'もうか', abil2:'', abil3:'サンパワー' },
+    'メガリザードンX': { dexNo:'6', H:78, A:130, B:111, C:130, D:85, S:100, type1:'ほのお', type2:'ドラゴン', abil1:'かたいツメ' },
+    'メガリザードンY': { dexNo:'6', H:78, A:104, B:78, C:159, D:115, S:100, type1:'ほのお', type2:'ひこう', abil1:'ひでり' },
+    'アシレーヌ': { dexNo:'730', H:80, A:74, B:74, C:126, D:116, S:60, type1:'みず', type2:'フェアリー', abil1:'げきりゅう', abil3:'うるおいボイス' },
+    'ヒードラン': { dexNo:'485', H:91, A:90, B:106, C:130, D:106, S:77, type1:'ほのお', type2:'はがね', abil1:'もらいび', abil3:'ほのおのからだ' },
+    'ガブリアス': { dexNo:'445', H:108, A:130, B:95, C:80, D:85, S:102, type1:'ドラゴン', type2:'じめん', abil1:'すながくれ', abil3:'さめはだ' },
+    'ルカリオ': { dexNo:'448', H:70, A:110, B:70, C:115, D:70, S:90, type1:'かくとう', type2:'はがね', abil1:'せいしんりょく' },
+    'メガルカリオ': { dexNo:'448', H:70, A:145, B:88, C:140, D:70, S:112, type1:'かくとう', type2:'はがね', abil1:'てきおうりょく' },
+    'アーマーガア': { dexNo:'823', H:98, A:87, B:105, C:53, D:85, S:67, type1:'ひこう', type2:'はがね', abil1:'プレッシャー', abil3:'ミラーアーマー' },
+    'カバルドン': { dexNo:'450', H:108, A:112, B:118, C:68, D:72, S:47, type1:'じめん', type2:'', abil1:'すなおこし' },
+    'サーフゴー': { dexNo:'1000', H:87, A:60, B:95, C:133, D:91, S:84, type1:'はがね', type2:'ゴースト', abil1:'おうごんのからだ' }
+  },
+  moveDict: {
+    'ギガドレイン': { type:'くさ', cat:'特殊', power:75, contact:false, note:'HP吸収' },
+    'ヘドロウェーブ': { type:'どく', cat:'特殊', power:95, contact:false, note:'' },
+    'だいちのちから': { type:'じめん', cat:'特殊', power:90, contact:false, note:'' },
+    'やどりぎのタネ': { type:'くさ', cat:'変化', power:0, contact:false, note:'' },
+    'ムーンフォース': { type:'フェアリー', cat:'特殊', power:95, contact:false, note:'' },
+    'うたかたのアリア': { type:'みず', cat:'特殊', power:90, contact:false, note:'音' },
+    'アクアジェット': { type:'みず', cat:'物理', power:40, contact:true, note:'先制' },
+    'サイコノイズ': { type:'エスパー', cat:'特殊', power:75, contact:false, note:'音' },
+    'じしん': { type:'じめん', cat:'物理', power:100, contact:false, note:'' },
+    'げきりん': { type:'ドラゴン', cat:'物理', power:120, contact:true, note:'' },
+    'スケイルショット': { type:'ドラゴン', cat:'物理', power:100, contact:false, note:'4回換算' },
+    'かえんほうしゃ': { type:'ほのお', cat:'特殊', power:90, contact:false, note:'' },
+    'マグマストーム': { type:'ほのお', cat:'特殊', power:100, contact:false, note:'' },
+    'ラスターカノン': { type:'はがね', cat:'特殊', power:80, contact:false, note:'' },
+    'はどうだん': { type:'かくとう', cat:'特殊', power:80, contact:false, note:'波動' },
+    'てっていこうせん': { type:'はがね', cat:'特殊', power:140, contact:false, note:'' },
+    'あくのはどう': { type:'あく', cat:'特殊', power:80, contact:false, note:'波動' },
+    'フレアドライブ': { type:'ほのお', cat:'物理', power:120, contact:true, note:'' },
+    'ドラゴンクロー': { type:'ドラゴン', cat:'物理', power:80, contact:true, note:'' },
+    'ゴールドラッシュ': { type:'はがね', cat:'特殊', power:120, contact:false, note:'' },
+    'シャドーボール': { type:'ゴースト', cat:'特殊', power:80, contact:false, note:'' },
+    'ボディプレス': { type:'かくとう', cat:'物理', power:80, contact:true, note:'' },
+    'ブレイブバード': { type:'ひこう', cat:'物理', power:120, contact:true, note:'' }
+  },
+  itemList: ['フシギバナイト','リザードナイトX','リザードナイトY','ガブリアスナイトＺ','ルカリオナイト','ルカリオナイトＺ','とつげきチョッキ','オボンのみ','たべのこし','ふうせん','きあいのタスキ','こだわりスカーフ','こだわりハチマキ','こだわりメガネ','ゴツゴツメット','いのちのたま'],
+  metaList: [
+    { eid:'E001', name:'アシレーヌ', form:'1位_HB+c(12.3%)', nature:'ひかえめ', pts:{H:32,A:0,B:20,C:14,D:0,S:0}, ability:'げきりゅう', item:'とつげきチョッキ', rank:1, topMoves:[{name:'ムーンフォース',pct:'99.2%'},{name:'うたかたのアリア',pct:'89.2%'},{name:'アクアジェット',pct:'71.9%'},{name:'サイコノイズ',pct:'10.3%'}] },
+    { eid:'E002', name:'ヒードラン', form:'2位_HC(23.0%)', nature:'ひかえめ', pts:{H:32,A:0,B:0,C:32,D:0,S:2}, ability:'もらいび', item:'ふうせん', rank:2, topMoves:[{name:'だいちのちから',pct:'85.5%'},{name:'ラスターカノン',pct:'72.7%'},{name:'マグマストーム',pct:'53.3%'},{name:'かえんほうしゃ',pct:'27.4%'}] },
+    { eid:'E003', name:'ガブリアス', form:'3位_AS(44.7%)', nature:'ようき', pts:{H:2,A:32,B:0,C:0,D:0,S:32}, ability:'さめはだ', item:'こだわりスカーフ', rank:3, topMoves:[{name:'じしん',pct:'74.9%'},{name:'げきりん',pct:'27.1%'},{name:'かえんほうしゃ',pct:'26.5%'},{name:'スケイルショット',pct:'25.1%'}] },
+    { eid:'E004', name:'ガブリアス', form:'3位_CS(23.3%)', nature:'おくびょう', pts:{H:2,A:0,B:0,C:32,D:0,S:32}, ability:'さめはだ', item:'きあいのタスキ', rank:3, topMoves:[{name:'だいちのちから',pct:'21.1%'},{name:'かえんほうしゃ',pct:'26.5%'},{name:'じしん',pct:'74.9%'}] },
+    { eid:'E005', name:'ルカリオ', form:'16位_CS(60.4%)', nature:'おくびょう', pts:{H:2,A:0,B:0,C:32,D:0,S:32}, ability:'せいしんりょく', item:'ルカリオナイト', rank:16, topMoves:[{name:'あくのはどう',pct:'68.2%'},{name:'はどうだん',pct:'63.7%'},{name:'てっていこうせん',pct:'42.8%'},{name:'ラスターカノン',pct:'37.4%'}] },
+    { eid:'E006', name:'サーフゴー', form:'10位_CS', nature:'おくびょう', pts:{H:2,A:0,B:0,C:32,D:0,S:32}, ability:'おうごんのからだ', item:'こだわりスカーフ', rank:10, topMoves:[{name:'ゴールドラッシュ',pct:'96%'},{name:'シャドーボール',pct:'91%'}] }
+  ]
+};
+
+const DEMO_USERDATA = {
+  trainedList: [
+    { id:'P001', inPt:true, name:'フシギバナ', formTitle:'図太いHベース', ability:'しんりょく', item:'フシギバナイト', nature:'ずぶとい', pts:{H:32,A:0,B:1,C:7,D:12,S:14}, moves:['ギガドレイン','ヘドロウェーブ','だいちのちから','やどりぎのタネ'], roleTag:'対面アタッカー', memo:'S114(準速60族抜き)。C7でH32-D0アシレーヌをギガドレ確2。' },
+    { id:'P002', inPt:true, name:'リザードン', formTitle:'意地ASメガX', ability:'もうか', item:'リザードナイトX', nature:'いじっぱり', pts:{H:4,A:30,B:0,C:0,D:0,S:32}, moves:['フレアドライブ','ドラゴンクロー','じしん',''], roleTag:'積みエース', memo:'A30(11n)＋S32。' },
+    { id:'P003', inPt:true, name:'アーマーガア', formTitle:'腕白HBゴツメ', ability:'ミラーアーマー', item:'ゴツゴツメット', nature:'わんぱく', pts:{H:32,A:0,B:32,C:0,D:2,S:0}, moves:['ボディプレス','ブレイブバード','',''], roleTag:'物理受け', memo:'ガブリアス受け。' }
+  ],
+  partyList: [
+    { id:'PT01', name:'メガバナ軸メイン構築', memberIds:['P001','P002','P003','','',''], memo:'フシギバナ＋アーマーガアのサイクル軸' }
+  ],
+  battleLogs: [
+    { matchId:'M0001', date:'2026-12-07 19:30', season:'Season M-9', ptId:'PT01', selfPicks:['フシギバナ','アーマーガア','リザードン'], selfMega:'メガフシギバナ', oppTeam:['アシレーヌ','ヒードラン','ガブリアス','ルカリオ','サーフゴー','カバルドン'], oppPicks:['ヒードラン','ガブリアス','アシレーヌ'], oppMega:'なし', winLose:'LOSE', tag1:'火力不足', tag2:'耐久不足', memo:'チョッキアシレーヌにギガドレの火力が足りず押し負けた。CとD配分を見直したい。', oppLockedTypes:['ふうせん','スカーフ確定','チョッキ確定'], selfLead:'フシギバナ', oppLead:'ヒードラン', leadResult:'出し負け', issueTargetId:'P001', issueResolved:false }
+  ],
+  virtualEnemiesMap: {
+    'P001': [
+      { uid:1, name:'アシレーヌ', form:'1位_HB+c(12.3%)', nature:'ひかえめ', pts:{H:32,A:0,B:20,C:14,D:0,S:0}, ability:'げきりゅう', item:'とつげきチョッキ', topMoves:[{name:'ムーンフォース',pct:'99.2%'},{name:'うたかたのアリア',pct:'89.2%'},{name:'サイコノイズ',pct:'10.3%'}], selectedMoves:['ムーンフォース','うたかたのアリア','サイコノイズ'], atkRank:0, defRank:0, atkGoal:'2hko', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName:'ムーンフォース', editorOpen:false },
+      { uid:2, name:'ガブリアス', form:'3位_AS(44.7%)', nature:'ようき', pts:{H:2,A:32,B:0,C:0,D:0,S:32}, ability:'さめはだ', item:'こだわりスカーフ', topMoves:[{name:'じしん',pct:'74.9%'},{name:'げきりん',pct:'27.1%'},{name:'かえんほうしゃ',pct:'26.5%'}], selectedMoves:['じしん','げきりん'], atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'surv2', defGoalMoveName:'じしん', editorOpen:false }
+    ]
+  }
+};
+
+// ============================================================================
+// 2. アプリ全体状態管理
+// ============================================================================
+const STATE = {
+  cfg: { gasUrl: '', passcode: '' },
+  masters: JSON.parse(JSON.stringify(DEMO_MASTERS)),
+  user: JSON.parse(JSON.stringify(DEMO_USERDATA)),
+  activeTab: 'box',
+  boxSubTab: 'pokemon',
+  boxIssueOnly: false,
+  partyDraft: { id:'', name:'', memberIds:['','','','','',''], memo:'' },
+
+  // 育成ラボ作業状態
+  lab: JSON.parse(JSON.stringify(DEMO_USERDATA.trainedList[0])),
+  labLocks: { H:false, A:false, B:false, C:false, D:false, S:false },
+  labCond: { useMega:true, atkRank:0, spdRank:0, weather:'none', hasWall:false, customMult:1.0 },
+  labEnemyMode: 'board', // 'board' | 'scan'
+  scanFilter: 'defBorder',
+  labEnemies: [],
+  nextEnemyUid: 100,
+
+  // 振り返りログ入力状態
+  logDraft: {
+    ptId: 'PT01',
+    winLose: 'WIN',
+    leadResult: '五分',
+    oppTeam: ['', '', '', '', '', ''],
+    oppPicked: [false, false, false, false, false, false],
+    oppLeadIdx: 0,
+    selfPicked: [false, false, false, false, false, false],
+    selfLeadIdx: 0,
+    tags: [],
+    issueTargetId: '',
+    oppLockedStr: '',
+    memo: ''
+  },
+  logUnresolvedOnly: false,
+
+  // ピッカー・一時状態
+  pickerCtx: { mode:'', slotIdx:0 },
+  multiEnemySelected: new Set(),
+  multiEnemyMetaOnly: true,
+  parsedPasteEntries: []
+};
+
+// ============================================================================
+// 3. 汎用ヘルパー（ひらがな→カタカナ・トースト・コピー・モーダル）
+// ============================================================================
+function hiraToKata(str) {
+  return String(str || '').replace(/[\u3041-\u3096]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+}
+function normHalf(str) {
+  return String(str || '').replace(/[Ａ-Ｚａ-ｚ０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+}
+function normSearch(str) {
+  return normHalf(hiraToKata(String(str || '').trim())).toLowerCase();
+}
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, s => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s]));
+}
+
+function showToast(msg, type = 'success') {
+  const area = document.getElementById('toastArea');
+  const el = document.createElement('div');
+  const cls = type === 'error'
+    ? 'bg-rose-950/95 text-rose-100 border-rose-400'
+    : (type === 'warn' ? 'bg-amber-950/95 text-amber-100 border-amber-400' : 'bg-emerald-950/95 text-emerald-100 border-emerald-400');
+  el.className = `toast-anim px-3.5 py-2.5 rounded-xl border text-xs font-bold shadow-2xl text-center ${cls}`;
+  el.textContent = msg;
+  area.appendChild(el);
+  setTimeout(() => { el.remove(); }, 3200);
+}
+
+function copyTextFallback(text, okMsg) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    showToast(okMsg || 'コピーしました！');
+  } catch (e) {
+    showToast('コピーに失敗しました', 'error');
+  }
+  document.body.removeChild(ta);
+}
+
+function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+function showConfirmDialog(title, msg, onConfirm) {
+  document.getElementById('confirmTitle').textContent = title;
+  document.getElementById('confirmMessage').textContent = msg;
+  const btn = document.getElementById('confirmOkBtn');
+  btn.onclick = () => { closeModal('confirmModal'); onConfirm(); };
+  openModal('confirmModal');
+}
+
+// ============================================================================
+// 4. ローカルキャッシュ ＆ GAS通信（CORS回避 text/plain POST）
+// ============================================================================
+function loadLocalCache() {
+  try {
+    const cfg = JSON.parse(localStorage.getItem(STORAGE_KEYS.CFG) || 'null');
+    if (cfg && cfg.gasUrl) STATE.cfg = cfg;
+    const m = JSON.parse(localStorage.getItem(STORAGE_KEYS.MASTERS) || 'null');
+    if (m && m.zukanMap && Object.keys(m.zukanMap).length > 0) STATE.masters = m;
+    const u = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERDATA) || 'null');
+    if (u && Array.isArray(u.trainedList)) STATE.user = u;
+  } catch (e) {}
+  updateHeaderStatus();
+}
+
+function saveLocalCache() {
+  try {
+    localStorage.setItem(STORAGE_KEYS.CFG, JSON.stringify(STATE.cfg));
+    localStorage.setItem(STORAGE_KEYS.MASTERS, JSON.stringify(STATE.masters));
+    localStorage.setItem(STORAGE_KEYS.USERDATA, JSON.stringify(STATE.user));
+  } catch (e) {}
+  updateHeaderStatus();
+}
+
+function updateHeaderStatus() {
+  const sub = document.getElementById('headerSyncSub');
+  const zCnt = Object.keys(STATE.masters.zukanMap || {}).length;
+  const tCnt = (STATE.user.trainedList || []).length;
+  const lCnt = (STATE.user.battleLogs || []).length;
+  if (STATE.cfg.gasUrl) {
+    sub.textContent = `✅ GAS接続中 ｜ 育成${tCnt}体・ログ${lCnt}戦・図鑑${zCnt}体`;
+    sub.className = 'text-[10px] font-semibold text-emerald-300 truncate';
+  } else {
+    sub.textContent = `⚡ デモモード（⚙️からGAS URLを設定で実データ連携）`;
+    sub.className = 'text-[10px] font-semibold text-amber-300 truncate';
+  }
+}
+
+async function gasGet(action) {
+  if (!STATE.cfg.gasUrl) throw new Error('GAS URLが未設定です。右上の「⚙️ 設定」から登録してください。');
+  const sep = STATE.cfg.gasUrl.includes('?') ? '&' : '?';
+  const url = `${STATE.cfg.gasUrl}${sep}action=${encodeURIComponent(action)}&key=${encodeURIComponent(STATE.cfg.passcode || '')}&_t=${Date.now()}`;
+  const resp = await fetch(url, { method: 'GET', redirect: 'follow' });
+  const json = await resp.json();
+  if (!json.ok) throw new Error(json.error || 'APIエラー');
+  return json;
+}
+
+async function gasPost(action, payload) {
+  if (!STATE.cfg.gasUrl) return null; // デモモードはローカル保存のみ
+  const resp = await fetch(STATE.cfg.gasUrl, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ key: STATE.cfg.passcode || '', action, payload })
+  });
+  const json = await resp.json();
+  if (!json.ok) throw new Error(json.error || '保存エラー');
+  return json.result;
+}
+
+function openSettingsModal() {
+  document.getElementById('settingGasUrl').value = STATE.cfg.gasUrl || '';
+  document.getElementById('settingPasscode').value = STATE.cfg.passcode || '';
+  const m = STATE.masters;
+  const u = STATE.user;
+  document.getElementById('cacheInfoText').innerHTML =
+    `マスタ最終取得: <strong class="text-white">${escapeHtml(m.version || '-')}</strong><br>` +
+    `図鑑: ${Object.keys(m.zukanMap || {}).length}体 ／ 技: ${Object.keys(m.moveDict || {}).length}種 ／ 持物: ${(m.itemList || []).length}種 ／ 環境メタ: ${(m.metaList || []).length}型<br>` +
+    `育成済: ${(u.trainedList || []).length}体 ／ PT: ${(u.partyList || []).length}件 ／ 対戦ログ: ${(u.battleLogs || []).length}戦`;
+  openModal('settingsModal');
+}
+
+async function saveSettingsAndSyncAll() {
+  const url = document.getElementById('settingGasUrl').value.trim();
+  const key = document.getElementById('settingPasscode').value.trim();
+  if (!url || !url.startsWith('https://')) {
+    showToast('正しいGASウェブアプリURL（https://...）を入力してください', 'warn');
+    return;
+  }
+  STATE.cfg = { gasUrl: url, passcode: key };
+  saveLocalCache();
+  showToast('🔄 スプレッドシートから全データを同期中...', 'warn');
+  try {
+    const res = await gasGet('all');
+    if (res.masters) STATE.masters = res.masters;
+    if (res.userdata) STATE.user = res.userdata;
+    saveLocalCache();
+    initAfterDataLoad();
+    closeModal('settingsModal');
+    showToast(`✅ 同期完了！図鑑${Object.keys(STATE.masters.zukanMap).length}体・育成${STATE.user.trainedList.length}体`);
+  } catch (err) {
+    showToast('接続エラー: ' + err.message, 'error');
+  }
+}
+
+async function syncMastersFromGas() {
+  if (!STATE.cfg.gasUrl) { showToast('先にGAS URLを設定してください', 'warn'); return; }
+  showToast('🔄 マスタデータを再取得中...', 'warn');
+  try {
+    const res = await gasGet('masters');
+    if (res.data) STATE.masters = res.data;
+    saveLocalCache();
+    renderAllTabs();
+    openSettingsModal();
+    showToast(`✅ マスタ更新完了（図鑑${Object.keys(STATE.masters.zukanMap).length}体・メタ${STATE.masters.metaList.length}型）`);
+  } catch (err) {
+    showToast('マスタ取得失敗: ' + err.message, 'error');
+  }
+}
+
+async function syncUserDataFromGas(fromModal) {
+  if (!STATE.cfg.gasUrl) {
+    openSettingsModal();
+    return;
+  }
+  showToast('🔄 育成データ・ログを同期中...', 'warn');
+  try {
+    const res = await gasGet('userdata');
+    if (res.data) STATE.user = res.data;
+    saveLocalCache();
+    initAfterDataLoad();
+    if (fromModal) openSettingsModal();
+    showToast(`✅ 最新データに更新しました（育成${STATE.user.trainedList.length}体・ログ${STATE.user.battleLogs.length}戦）`);
+  } catch (err) {
+    showToast('同期失敗: ' + err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 5. 正式4096分率ダメージ計算エンジン（五捨五超入・16乱数・任意倍率対応）
+// ============================================================================
+function getEff(atkT, defT1, defT2) {
+  const r = TYPE_CHART[atkT] || {};
+  const m1 = (defT1 && r[defT1] !== undefined) ? r[defT1] : 1.0;
+  const m2 = (defT2 && r[defT2] !== undefined) ? r[defT2] : 1.0;
+  return m1 * m2;
+}
+function rankMult(s) { s = Number(s) || 0; return s >= 0 ? (2 + s) / 2 : 2 / (2 - s); }
+function pokeRound4096(val, mod) { return Math.floor((val * mod + 2047) / 4096); }
+function chainMod4096(m1, m2) { return Math.floor((m1 * m2 + 2048) / 4096); }
+
+function resolveMegaForm(pokeName, itemName) {
+  const zm = STATE.masters.zukanMap || {};
+  if (!itemName || !pokeName) return '';
+  const norm = normHalf(itemName).trim();
+  const find = (arr) => arr.find(k => Boolean(zm[k])) || '';
+  if (norm === 'リザードナイトX') return find(['メガリザードンX', 'メガリザードンＸ']);
+  if (norm === 'リザードナイトY') return find(['メガリザードンY', 'メガリザードンＹ']);
+  if (norm === 'ミュウツナイトX') return find(['メガミュウツーX', 'メガミュウツーＸ']);
+  if (norm === 'ミュウツナイトY') return find(['メガミュウツーY', 'メガミュウツーＹ']);
+  if (norm.endsWith('Z')) { const z = find(['メガ' + pokeName + 'Z', 'メガ' + pokeName + 'Ｚ']); if (z) return z; }
+  if (norm.includes('ナイト')) return find(['メガ' + pokeName]);
+  return '';
+}
+
+function calcStats(base, pts, natureName) {
+  const m = NATURES[natureName] || { A:1, B:1, C:1, D:1, S:1 };
+  return {
+    H: (Number(base.H)||80) + 75 + (Number(pts.H)||0),
+    A: Math.floor(((Number(base.A)||80) + 20 + (Number(pts.A)||0)) * m.A),
+    B: Math.floor(((Number(base.B)||80) + 20 + (Number(pts.B)||0)) * m.B),
+    C: Math.floor(((Number(base.C)||80) + 20 + (Number(pts.C)||0)) * m.C),
+    D: Math.floor(((Number(base.D)||80) + 20 + (Number(pts.D)||0)) * m.D),
+    S: Math.floor(((Number(base.S)||80) + 20 + (Number(pts.S)||0)) * m.S)
+  };
+}
+
+function computeDamage4096(atkSide, defSide, moveName, weather, hasWall, customMult = 1.0) {
+  const mv = (STATE.masters.moveDict || {})[moveName];
+  if (!mv || !mv.power) return { dMin:0, dMax:0, pMin:0, pMax:0, eff:1, ohkoPct:0, ko2Pct:0 };
+  const eff = getEff(mv.type, defSide.type1, defSide.type2);
+  if (eff === 0) return { dMin:0, dMax:0, pMin:0, pMax:0, eff:0, ohkoPct:0, ko2Pct:0 };
+
+  let pwrMod = 4096;
+  if (atkSide.ability === 'かたいツメ' && mv.contact) pwrMod = chainMod4096(pwrMod, 5325);
+  if (atkSide.ability === 'メガランチャー' && String(mv.note || '').includes('波動')) pwrMod = chainMod4096(pwrMod, 6144);
+  if (atkSide.ability === 'テクニシャン' && mv.power <= 60) pwrMod = chainMod4096(pwrMod, 6144);
+  const effPower = Math.max(1, pokeRound4096(mv.power, pwrMod));
+
+  const useDef = (moveName === 'ボディプレス');
+  const rawAtk = useDef ? atkSide.stats.B : (mv.cat === '特殊' ? atkSide.stats.C : atkSide.stats.A);
+  let atkStat = Math.floor(rawAtk * rankMult(useDef ? atkSide.defRank : atkSide.atkRank));
+  let atkMod = 4096;
+  if (atkSide.ability === 'ちからもち' && mv.cat === '物理') atkMod = chainMod4096(atkMod, 8192);
+  if ((atkSide.item === 'こだわりハチマキ' && mv.cat === '物理') || (atkSide.item === 'こだわりメガネ' && mv.cat === '特殊')) atkMod = chainMod4096(atkMod, 6144);
+  if (atkSide.item === 'でんきだま' && String(atkSide.name || '').includes('ピカチュウ')) atkMod = chainMod4096(atkMod, 8192);
+  if (defSide.ability === 'あついしぼう' && (mv.type === 'ほのお' || mv.type === 'こおり')) atkMod = chainMod4096(atkMod, 2048);
+  atkStat = Math.max(1, pokeRound4096(atkStat, atkMod));
+
+  let defStat = Math.floor((mv.cat === '特殊' ? defSide.stats.D : defSide.stats.B) * rankMult(defSide.defRank));
+  if (mv.cat === '特殊' && weather === 'sand' && (defSide.type1 === 'いわ' || defSide.type2 === 'いわ')) defStat = pokeRound4096(defStat, 6144);
+  if (mv.cat === '物理' && weather === 'snow' && (defSide.type1 === 'こおり' || defSide.type2 === 'こおり')) defStat = pokeRound4096(defStat, 6144);
+  let defMod = 4096;
+  if (mv.cat === '特殊' && defSide.item === 'とつげきチョッキ') defMod = chainMod4096(defMod, 6144);
+  defStat = Math.max(1, pokeRound4096(defStat, defMod));
+
+  let baseDmg = Math.floor(Math.floor(Math.floor(22 * effPower * atkStat / defStat) / 50) + 2);
+  const isSun = (weather === 'sun' || atkSide.ability === 'ひでり' || defSide.ability === 'ひでり');
+  const isRain = (weather === 'rain' || atkSide.ability === 'あめふらし' || defSide.ability === 'あめふらし');
+  if ((isSun && mv.type === 'ほのお') || (isRain && mv.type === 'みず')) baseDmg = pokeRound4096(baseDmg, 6144);
+  if ((isSun && mv.type === 'みず') || (isRain && mv.type === 'ほのお')) baseDmg = pokeRound4096(baseDmg, 2048);
+
+  const isStab = (mv.type === atkSide.type1 || mv.type === atkSide.type2);
+  const stabMod = isStab ? (atkSide.ability === 'てきおうりょく' ? 8192 : 6144) : 4096;
+  let finalMod = 4096;
+  if (hasWall) finalMod = chainMod4096(finalMod, 2048);
+  if (defSide.ability === 'マルチスケイル') finalMod = chainMod4096(finalMod, 2048);
+  if (atkSide.item === 'いのちのたま') finalMod = chainMod4096(finalMod, 5324);
+  if (customMult && customMult !== 1.0) finalMod = chainMod4096(finalMod, Math.round(customMult * 4096));
+
+  const rolls = [];
+  for (let r = 85; r <= 100; r++) {
+    let d = Math.floor(baseDmg * r / 100);
+    if (stabMod !== 4096) d = pokeRound4096(d, stabMod);
+    d = Math.floor(d * eff);
+    if (finalMod !== 4096) d = pokeRound4096(d, finalMod);
+    if (d < 1) d = 1;
+    rolls.push(d);
+  }
+
+  const hp = defSide.stats.H || 150;
+  let ohko = 0, ko2 = 0;
+  for (let i = 0; i < 16; i++) {
+    if (rolls[i] >= hp) ohko++;
+    for (let j = 0; j < 16; j++) if (rolls[i] + rolls[j] >= hp) ko2++;
+  }
+  return {
+    dMin: rolls[0], dMax: rolls[15],
+    pMin: Math.round((rolls[0] / hp) * 1000) / 10,
+    pMax: Math.round((rolls[15] / hp) * 1000) / 10,
+    eff,
+    ohkoPct: Math.floor((ohko / 16) * 10000) / 100,
+    ko2Pct: Math.floor((ko2 / 256) * 10000) / 100
+  };
+}
+
+function buildHpBarHtml(pMin, pMax, label) {
+  const remMin = Math.max(0, Math.round((100 - pMax) * 10) / 10);
+  const remMax = Math.max(0, Math.round((100 - pMin) * 10) / 10);
+  const rollW = Math.max(0, Math.round((remMax - remMin) * 10) / 10);
+  const cutW = Math.max(0, Math.round((100 - remMax) * 10) / 10);
+  const col = remMin > 50 ? '#16a34a' : (remMin > 20 ? '#ca8a04' : '#dc2626');
+  return `
+    <div class="hp-bar">
+      <div class="hp-seg" style="width:${remMin}%; background:${col};"></div>
+      <div class="hp-seg" style="width:${rollW}%; background:#f97316;"></div>
+      <div class="hp-cut" style="width:${cutW}%;"></div>
+      <div class="hp-tick-20"></div><div class="hp-tick-50"></div>
+      <div class="hp-label">${escapeHtml(label)}</div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 6. タブ切替 ＆ 初期化
+// ============================================================================
+function switchMainTab(tab) {
+  STATE.activeTab = tab;
+  ['box', 'lab', 'log'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+    const btn = document.getElementById('navBtn-' + t);
+    btn.className = t === tab
+      ? 'py-2.5 flex flex-col items-center gap-0.5 text-sky-400 font-extrabold transition'
+      : 'py-2.5 flex flex-col items-center gap-0.5 text-slate-400 font-bold transition';
+  });
+  renderAllTabs();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function renderAllTabs() {
+  if (STATE.activeTab === 'box') renderBoxTab();
+  if (STATE.activeTab === 'lab') renderLabTab();
+  if (STATE.activeTab === 'log') renderLogTab();
+}
+
+function initAfterDataLoad() {
+  // パーティ初期ドラフト
+  if (STATE.user.partyList && STATE.user.partyList.length > 0) {
+    const p0 = STATE.user.partyList[0];
+    STATE.partyDraft = { id: p0.id, name: p0.name, memberIds: Array.from({length:6}, (_,i)=>p0.memberIds[i]||''), memo: p0.memo || '' };
+    STATE.logDraft.ptId = p0.id;
+  }
+  // 育成ラボ初期個体
+  if (STATE.user.trainedList && STATE.user.trainedList.length > 0) {
+    const stillExists = STATE.user.trainedList.find(p => p.id === STATE.lab.id);
+    loadPokemonIntoLab(stillExists || STATE.user.trainedList[0], false);
+  }
+  renderAllTabs();
+}
+
+// ============================================================================
+// 7. TAB 1: 📦 ボックス ＆ パーティ管理
+// ============================================================================
+function setBoxSubTab(sub) {
+  STATE.boxSubTab = sub;
+  ['pokemon', 'party'].forEach(s => {
+    document.getElementById('boxSub-' + s).classList.toggle('hidden', s !== sub);
+    document.getElementById('boxSubBtn-' + s).className = s === sub
+      ? 'py-2 rounded-lg text-xs font-extrabold transition bg-sky-600 text-white shadow'
+      : 'py-2 rounded-lg text-xs font-extrabold transition text-slate-400';
+  });
+  renderBoxTab();
+}
+
+function toggleBoxIssueFilter() {
+  STATE.boxIssueOnly = !STATE.boxIssueOnly;
+  const btn = document.getElementById('boxIssueFilterBtn');
+  btn.className = STATE.boxIssueOnly
+    ? 'px-3 py-2.5 rounded-xl text-xs font-extrabold border transition bg-amber-600 text-white border-amber-300 shrink-0'
+    : 'px-3 py-2.5 rounded-xl text-xs font-bold border transition bg-slate-900 text-slate-300 border-slate-700 shrink-0';
+  renderBoxTab();
+}
+
+function getUnresolvedIssuesForPokemon(pokeId) {
+  return (STATE.user.battleLogs || []).filter(l => !l.issueResolved && l.issueTargetId === pokeId);
+}
+
+function renderBoxTab() {
+  if (STATE.boxSubTab === 'pokemon') {
+    const q = normSearch(document.getElementById('boxSearchInput')?.value || '');
+    const list = (STATE.user.trainedList || []).filter(p => {
+      if (STATE.boxIssueOnly && getUnresolvedIssuesForPokemon(p.id).length === 0) return false;
+      if (!q) return true;
+      return normSearch(p.name + ' ' + p.formTitle + ' ' + p.item + ' ' + p.roleTag).includes(q);
+    });
+
+    const container = document.getElementById('boxPokemonList');
+    if (list.length === 0) {
+      container.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-xs text-slate-400">該当する育成済み個体がありません</div>`;
+      return;
+    }
+
+    container.innerHTML = list.map(p => {
+      const base = (STATE.masters.zukanMap || {})[p.name] || { H:80,A:80,B:80,C:80,D:80,S:80,type1:'ノーマル',type2:'' };
+      const megaName = resolveMegaForm(p.name, p.item);
+      const actBase = (megaName && STATE.masters.zukanMap[megaName]) ? STATE.masters.zukanMap[megaName] : base;
+      const st = calcStats(actBase, p.pts, p.nature);
+      const issues = getUnresolvedIssuesForPokemon(p.id);
+      const veCnt = ((STATE.user.virtualEnemiesMap || {})[p.id] || []).length;
+
+      return `
+        <div onclick="openPokemonFromBox('${escapeHtml(p.id)}')" class="cursor-pointer bg-slate-900 hover:bg-slate-800/80 active:scale-[0.99] border ${issues.length > 0 ? 'border-amber-500/80' : 'border-slate-800'} rounded-2xl p-3 transition shadow">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[10px] font-mono text-slate-400">${escapeHtml(p.id)}</span>
+                <strong class="text-sm font-extrabold text-white">${escapeHtml(p.name)}</strong>
+                ${megaName ? `<span class="px-1.5 py-0.5 rounded bg-indigo-900/90 text-indigo-200 text-[9.5px] font-bold border border-indigo-500/50">メガ可</span>` : ''}
+                ${p.formTitle ? `<span class="text-[11px] text-sky-300 font-semibold">${escapeHtml(p.formTitle)}</span>` : ''}
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5">
+                ${escapeHtml(p.nature)} / <span class="text-amber-200 font-semibold">${escapeHtml(p.item || '持物なし')}</span> / ${escapeHtml(p.ability || '-')}
+              </div>
+            </div>
+            <div class="flex flex-col items-end gap-1 shrink-0">
+              ${issues.length > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-extrabold">⚠️ 課題 ${issues.length}件</span>` : ''}
+              <span class="text-[10px] text-cyan-300 font-mono font-bold">仮想敵:${veCnt}</span>
+            </div>
+          </div>
+          <div class="mt-2 grid grid-cols-6 gap-1 text-center bg-slate-950 rounded-lg py-1 px-1.5 font-mono text-[10.5px]">
+            <div><span class="text-slate-500">H</span><strong class="text-white ml-0.5">${st.H}</strong></div>
+            <div><span class="text-slate-500">A</span><strong class="text-white ml-0.5">${st.A}</strong></div>
+            <div><span class="text-slate-500">B</span><strong class="text-white ml-0.5">${st.B}</strong></div>
+            <div><span class="text-slate-500">C</span><strong class="text-white ml-0.5">${st.C}</strong></div>
+            <div><span class="text-slate-500">D</span><strong class="text-white ml-0.5">${st.D}</strong></div>
+            <div><span class="text-slate-500">S</span><strong class="text-sky-300 ml-0.5">${st.S}</strong></div>
+          </div>
+          <div class="mt-1.5 flex flex-wrap gap-1">
+            ${(p.moves || []).filter(Boolean).map(m => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 text-[10px] font-semibold">${escapeHtml(m)}</span>`).join('')}
+          </div>
+        </div>
+      `;
+    }).join('');
+  } else {
+    renderPartyEditorInBox();
+  }
+}
+
+function openPokemonFromBox(id) {
+  const hit = (STATE.user.trainedList || []).find(p => p.id === id);
+  if (!hit) return;
+  loadPokemonIntoLab(hit, true);
+  switchMainTab('lab');
+}
+
+function startNewPokemonInLab() {
+  const blank = {
+    id: '', name: 'ガブリアス', formTitle: '新規調整', ability: 'さめはだ', item: '',
+    nature: 'ようき', pts: { H:2, A:32, B:0, C:0, D:0, S:32 },
+    moves: ['じしん', 'げきりん', '', ''], roleTag: '対面アタッカー', memo: ''
+  };
+  loadPokemonIntoLab(blank, true);
+  switchMainTab('lab');
+  showToast('新規個体の調整を開始しました');
+}
+
+function renderPartyEditorInBox() {
+  const pts = STATE.user.partyList || [];
+  const sel = document.getElementById('partySelector');
+  sel.innerHTML = pts.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === STATE.partyDraft.id ? 'selected' : ''}>${escapeHtml(p.id)}: ${escapeHtml(p.name)}</option>`).join('') +
+    `<option value="__NEW__" ${!STATE.partyDraft.id ? 'selected' : ''}>(新規作成中)</option>`;
+  document.getElementById('partyNameField').value = STATE.partyDraft.name || '';
+  document.getElementById('partyMemoField').value = STATE.partyDraft.memo || '';
+
+  const tList = STATE.user.trainedList || [];
+  const opts = (curId) => `<option value="">-- 空き枠 --</option>` + tList.map(p =>
+    `<option value="${escapeHtml(p.id)}" ${p.id === curId ? 'selected' : ''}>${escapeHtml(p.id)}: ${escapeHtml(p.name)} (${escapeHtml(p.formTitle || p.item || '')})</option>`
+  ).join('');
+
+  document.getElementById('partyMemberSlots').innerHTML = STATE.partyDraft.memberIds.map((mid, idx) => `
+    <div class="flex items-center gap-1.5">
+      <button onclick="movePartyMemberUp(${idx})" ${idx === 0 ? 'disabled' : ''} class="w-8 h-9 rounded-lg bg-slate-800 text-sky-300 border border-slate-700 text-xs font-bold disabled:opacity-30">↑</button>
+      <select onchange="STATE.partyDraft.memberIds[${idx}] = this.value; renderPartyEditorInBox()" class="flex-1 bg-slate-950 text-white text-xs font-bold px-2 py-2 rounded-lg border border-slate-700">${opts(mid)}</select>
+    </div>
+  `).join('');
+
+  // ミニ診断（持ち物被り＋弱点3体以上）
+  const members = STATE.partyDraft.memberIds.map(id => tList.find(p => p.id === id)).filter(Boolean);
+  const items = members.map(m => m.item).filter(Boolean);
+  const dup = items.filter((v, i) => items.indexOf(v) !== i);
+  const dangers = [];
+  ALL_TYPES.forEach(t => {
+    let w = 0, r = 0;
+    members.forEach(m => {
+      const mn = resolveMegaForm(m.name, m.item);
+      const z = (mn && STATE.masters.zukanMap[mn]) || STATE.masters.zukanMap[m.name] || { type1:'ノーマル', type2:'' };
+      let eff = getEff(t, z.type1, z.type2);
+      if (t === 'じめん' && m.ability === 'ふゆう') eff = 0;
+      if ((t === 'ほのお' || t === 'こおり') && (m.ability === 'あついしぼう' || z.abil1 === 'あついしぼう')) eff *= 0.5;
+      if (eff >= 2) w++; else if (eff < 1) r++;
+    });
+    if (w >= 3 || (w >= 2 && r === 0)) dangers.push(`${t}(弱${w})`);
+  });
+  document.getElementById('partyQuickDiag').innerHTML = `
+    <div class="flex justify-between"><span class="text-slate-400">持ち物被り:</span><strong class="${dup.length ? 'text-rose-400' : 'text-emerald-400'}">${dup.length ? '⚠️ ' + escapeHtml(dup[0]) : 'なし OK'}</strong></div>
+    <div class="flex justify-between"><span class="text-slate-400">一貫注意タイプ:</span><strong class="${dangers.length ? 'text-amber-300' : 'text-emerald-400'}">${dangers.length ? escapeHtml(dangers.join(' / ')) : 'バランス良好'}</strong></div>
+  `;
+}
+
+function onSelectPartyInBox(ptId) {
+  if (ptId === '__NEW__') { createBlankPartyDraft(); return; }
+  const hit = (STATE.user.partyList || []).find(p => p.id === ptId);
+  if (!hit) return;
+  STATE.partyDraft = { id: hit.id, name: hit.name, memberIds: Array.from({length:6}, (_,i)=>hit.memberIds[i]||''), memo: hit.memo || '' };
+  renderPartyEditorInBox();
+}
+
+function createBlankPartyDraft() {
+  STATE.partyDraft = { id: '', name: '新規パーティ', memberIds: ['','','','','',''], memo: '' };
+  renderPartyEditorInBox();
+}
+
+function movePartyMemberUp(idx) {
+  if (idx <= 0) return;
+  const arr = STATE.partyDraft.memberIds;
+  const tmp = arr[idx - 1];
+  arr[idx - 1] = arr[idx];
+  arr[idx] = tmp;
+  renderPartyEditorInBox();
+}
+
+async function saveCurrentParty(isNew) {
+  const payload = {
+    id: isNew ? '' : STATE.partyDraft.id,
+    name: STATE.partyDraft.name || 'マイパーティ',
+    memberIds: STATE.partyDraft.memberIds,
+    memo: STATE.partyDraft.memo || '',
+    isNew: isNew || !STATE.partyDraft.id
+  };
+  try {
+    let savedId = payload.id || ('PT' + String((STATE.user.partyList || []).length + 1).padStart(2, '0'));
+    if (STATE.cfg.gasUrl) {
+      showToast('💾 パーティをスプレッドシートへ保存中...', 'warn');
+      const res = await gasPost('saveParty', payload);
+      if (res && res.savedId) savedId = res.savedId;
+    }
+    const newObj = { id: savedId, name: payload.name, memberIds: [...payload.memberIds], memo: payload.memo };
+    const idx = STATE.user.partyList.findIndex(p => p.id === savedId);
+    if (idx !== -1) STATE.user.partyList[idx] = newObj; else STATE.user.partyList.push(newObj);
+    STATE.partyDraft = JSON.parse(JSON.stringify(newObj));
+    saveLocalCache();
+    renderPartyEditorInBox();
+    showToast(`✅ パーティ「${newObj.name} (${savedId})」を保存しました！`);
+  } catch (err) {
+    showToast('PT保存エラー: ' + err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 8. TAB 2: 🔬 育成・調整ラボ（個体ロード・66pt・マイ仮想敵・上位スキャン）
+// ============================================================================
+function loadPokemonIntoLab(p, refreshUi) {
+  STATE.lab = JSON.parse(JSON.stringify(p));
+  STATE.labLocks = { H:false, A:false, B:false, C:false, D:false, S:false };
+  const savedEnemies = (p.id && STATE.user.virtualEnemiesMap && STATE.user.virtualEnemiesMap[p.id])
+    ? JSON.parse(JSON.stringify(STATE.user.virtualEnemiesMap[p.id]))
+    : [];
+  STATE.labEnemies = savedEnemies.map((e, i) => Object.assign({
+    uid: STATE.nextEnemyUid++, atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName:'', editorOpen:false
+  }, e));
+  if (refreshUi) renderLabTab();
+}
+
+function getLabSelfContext(overridePts) {
+  const p = STATE.lab;
+  const pts = overridePts || p.pts;
+  const zm = STATE.masters.zukanMap || {};
+  const base = zm[p.name] || { H:80, A:80, B:80, C:80, D:80, S:80, type1:'ノーマル', type2:'', abil1:'' };
+  const megaName = resolveMegaForm(p.name, p.item);
+  const megaBase = (megaName && zm[megaName]) ? zm[megaName] : base;
+  const normStats = calcStats(base, pts, p.nature);
+  const megaStats = calcStats(megaBase, pts, p.nature);
+  const useMega = STATE.labCond.useMega && Boolean(megaName);
+  const stats = useMega ? megaStats : normStats;
+  const actBase = useMega ? megaBase : base;
+  const ability = (useMega && megaBase.abil1) ? megaBase.abil1 : p.ability;
+  let effS = Math.floor(stats.S * rankMult(STATE.labCond.spdRank));
+  if (p.item === 'こだわりスカーフ') effS = Math.floor(effS * 1.5);
+  return {
+    name: p.name, megaName, useMega, base, megaBase, actBase, normStats, megaStats, stats, effS,
+    ability, item: p.item, nature: p.nature,
+    type1: actBase.type1 || base.type1, type2: actBase.type2 || base.type2,
+    atkRank: STATE.labCond.atkRank, defRank: 0
+  };
+}
+
+function getEnemyContext(en) {
+  const zm = STATE.masters.zukanMap || {};
+  const base = zm[en.name] || { H:85, A:100, B:85, C:100, D:85, S:100, type1:'ノーマル', type2:'', abil1:'' };
+  const megaName = resolveMegaForm(en.name, en.item);
+  const actBase = (megaName && zm[megaName]) ? zm[megaName] : base;
+  const stats = calcStats(actBase, en.pts || {H:0,A:0,B:0,C:0,D:0,S:0}, en.nature || 'ようき');
+  const effS = en.item === 'こだわりスカーフ' ? Math.floor(stats.S * 1.5) : stats.S;
+  const ability = (megaName && actBase.abil1) ? actBase.abil1 : (en.ability || actBase.abil1 || '');
+  return {
+    name: en.name, megaName, stats, effS, ability, item: en.item || '',
+    type1: actBase.type1 || base.type1, type2: actBase.type2 || base.type2,
+    atkRank: Number(en.atkRank) || 0, defRank: Number(en.defRank) || 0
+  };
+}
+
+function renderLabTab() {
+  const p = STATE.lab;
+  const ctx = getLabSelfContext();
+
+  // 1) 未解決の実戦課題バナー
+  const issues = p.id ? getUnresolvedIssuesForPokemon(p.id) : [];
+  const ib = document.getElementById('labIssuesBanner');
+  if (issues.length > 0) {
+    ib.classList.remove('hidden');
+    ib.innerHTML = `<div class="text-xs font-extrabold text-amber-300">📌 実戦からの調整宿題（${issues.length}件）</div>` +
+      issues.map(l => `
+        <div class="bg-slate-950/90 border border-amber-500/40 rounded-xl p-2.5 text-[11px] space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-white">${escapeHtml(l.date)} ｜ 対 ${escapeHtml(l.oppLead || l.oppPicks[0] || '-')} (${escapeHtml(l.winLose)})</span>
+            <span class="px-1.5 py-0.5 rounded bg-amber-900 text-amber-200 font-bold text-[10px]">${escapeHtml([l.tag1, l.tag2].filter(Boolean).join(' / '))}</span>
+          </div>
+          <div class="text-slate-300">${escapeHtml(l.memo || 'メモなし')}</div>
+          <div class="flex gap-1.5 pt-0.5">
+            ${l.oppLead ? `<button onclick="quickAddEnemyByName('${escapeHtml(l.oppLead)}')" class="px-2 py-1 rounded-lg bg-sky-800 text-sky-100 font-bold text-[10px]">＋ ${escapeHtml(l.oppLead)}を仮想敵へ</button>` : ''}
+            <button onclick="markIssueResolved('${escapeHtml(l.matchId)}')" class="px-2 py-1 rounded-lg bg-emerald-800 text-emerald-100 font-bold text-[10px]">✅ 調整完了にする</button>
+          </div>
+        </div>
+      `).join('');
+  } else {
+    ib.classList.add('hidden');
+  }
+
+  // 2) 基本情報反映
+  document.getElementById('labIdBadge').textContent = p.id || 'NEW';
+  document.getElementById('labPokeNameLabel').textContent = p.name;
+  document.getElementById('labFormTitle').value = p.formTitle || '';
+  document.getElementById('labItemBtn').textContent = p.item || '(持ち物なし)';
+  document.getElementById('labMemoInput').value = p.memo || '';
+  document.getElementById('labMegaCheck').checked = STATE.labCond.useMega;
+  document.getElementById('labDeleteBtn').classList.toggle('hidden', !p.id);
+
+  // 性格プルダウン
+  const natSel = document.getElementById('labNatureSelect');
+  if (natSel.options.length === 0) {
+    natSel.innerHTML = Object.keys(NATURES).map(k => `<option value="${k}">${NATURES[k].label}</option>`).join('');
+  }
+  natSel.value = NATURES[p.nature] ? p.nature : 'ようき';
+
+  // 特性プルダウン
+  const z = (STATE.masters.zukanMap || {})[p.name] || {};
+  const abils = [z.abil1, z.abil2, z.abil3, p.ability].filter((v, i, a) => v && a.indexOf(v) === i);
+  if (abils.length === 0) abils.push('なし');
+  const abSel = document.getElementById('labAbilitySelect');
+  abSel.innerHTML = abils.map(a => `<option value="${escapeHtml(a)}" ${a === p.ability ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('');
+
+  // 3) 66pt 1刻みスライダー描画
+  const totalPt = p.pts.H + p.pts.A + p.pts.B + p.pts.C + p.pts.D + p.pts.S;
+  const remPt = 66 - totalPt;
+  const ptEl = document.getElementById('labPtCounter');
+  ptEl.textContent = `配分計: ${totalPt} / 66 pt（${remPt >= 0 ? '残' + remPt : '⚠️' + Math.abs(remPt) + '超過'}）`;
+  ptEl.className = `text-xs font-extrabold ${remPt === 0 ? 'text-emerald-400' : (remPt > 0 ? 'text-amber-300' : 'text-rose-400')}`;
+
+  const mult = NATURES[p.nature] || { A:1,B:1,C:1,D:1,S:1 };
+  const statDefs = [
+    { k:'H', lbl:'H', col:'#22c55e' }, { k:'A', lbl:'A', col:'#ef4444' }, { k:'B', lbl:'B', col:'#f59e0b' },
+    { k:'C', lbl:'C', col:'#38bdf8' }, { k:'D', lbl:'D', col:'#10b981' }, { k:'S', lbl:'S', col:'#a855f7' }
+  ];
+
+  document.getElementById('labSlidersContainer').innerHTML = statDefs.map(sd => {
+    const k = sd.k;
+    const val = p.pts[k] || 0;
+    const locked = STATE.labLocks[k];
+    const m = k === 'H' ? 1 : mult[k];
+    const mMark = m > 1 ? '<span class="text-rose-400">↑</span>' : (m < 1 ? '<span class="text-sky-400">↓</span>' : '');
+    const realStr = ctx.megaName ? `${ctx.normStats[k]}→${ctx.megaStats[k]}` : `${ctx.normStats[k]}`;
+    const is11n = k !== 'H' && m > 1 && val > 0 && ((ctx.actBase[k] + 20 + val) % 10 === 0);
+
+    return `
+      <div class="rounded-xl px-2 py-1.5 border ${locked ? 'bg-amber-950/30 border-amber-500/70' : 'bg-slate-950 border-slate-800'}">
+        <div class="flex items-center justify-between gap-1.5 mb-1">
+          <div class="flex items-center gap-1.5">
+            <button onclick="toggleLabLock('${k}')" class="w-7 h-7 rounded-lg text-xs border ${locked ? 'bg-amber-700 border-amber-400' : 'bg-slate-800 border-slate-700'}">${locked ? '🔒' : '🔓'}</button>
+            <strong class="text-xs text-white w-6">${sd.lbl}${mMark}</strong>
+            <span class="text-xs font-mono font-extrabold text-amber-300 w-7 text-center">${val}</span>
+            <strong class="text-xs font-mono text-white">${realStr}</strong>
+            ${is11n ? `<span class="px-1 py-0.5 rounded bg-amber-800 text-amber-200 text-[9px] font-bold">11n</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1">
+            <button onclick="stepLabPt('${k}', -1)" ${locked ? 'disabled' : ''} class="w-8 h-7 rounded-lg bg-slate-800 text-amber-300 font-extrabold border border-slate-600 disabled:opacity-30">-</button>
+            <button onclick="stepLabPt('${k}', 1)" ${locked ? 'disabled' : ''} class="w-8 h-7 rounded-lg bg-slate-800 text-amber-300 font-extrabold border border-slate-600 disabled:opacity-30">+</button>
+            <button onclick="setLabPt('${k}', ${val === 32 ? 0 : 32})" ${locked ? 'disabled' : ''} class="px-2 h-7 rounded-lg bg-slate-800 text-sky-300 text-[10px] font-bold border border-slate-600 disabled:opacity-30">${val === 32 ? '0' : '32'}</button>
+          </div>
+        </div>
+        <input type="range" min="0" max="32" value="${val}" ${locked ? 'disabled' : ''} oninput="setLabPt('${k}', this.value)" style="accent-color:${sd.col};" class="w-full">
+      </div>
+    `;
+  }).join('');
+
+  const pBulk = ctx.stats.H * ctx.stats.B;
+  const sBulk = ctx.stats.H * ctx.stats.D;
+  document.getElementById('labBulkFooter').innerHTML = `
+    <span>物耐(H×B): <strong class="text-white">${pBulk.toLocaleString()}</strong></span>
+    <span>特耐(H×D): <strong class="text-white">${sBulk.toLocaleString()}</strong></span>
+    <span>実効S: <strong class="text-sky-300">${ctx.effS}</strong></span>
+  `;
+
+  // 4) 採用技4枠
+  document.getElementById('labMovesGrid').innerHTML = [0,1,2,3].map(i => {
+    const mn = (p.moves && p.moves[i]) || '';
+    const mv = (STATE.masters.moveDict || {})[mn];
+    return `
+      <button onclick="openMovePickerModal(${i})" class="text-left bg-slate-950 hover:bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-2 transition">
+        <div class="text-xs font-extrabold ${mn ? 'text-white' : 'text-slate-500'} truncate">${mn ? escapeHtml(mn) : `＋ 技${i+1}を選択`}</div>
+        <div class="text-[10px] text-slate-400 truncate">${mv ? `${mv.type} / ${mv.cat} / 威${mv.power}` : 'タップして検索'}</div>
+      </button>
+    `;
+  }).join('');
+
+  // 5) 仮想敵ボード / 上位スキャン
+  if (STATE.labEnemyMode === 'board') renderVirtualEnemyBoard(ctx);
+  else renderMetaScanner(ctx);
+}
+
+function toggleLabLock(k) { STATE.labLocks[k] = !STATE.labLocks[k]; renderLabTab(); }
+function stepLabPt(k, d) {
+  if (STATE.labLocks[k]) return;
+  STATE.lab.pts[k] = Math.max(0, Math.min(32, (STATE.lab.pts[k] || 0) + d));
+  renderLabTab();
+}
+function setLabPt(k, v) {
+  if (STATE.labLocks[k]) return;
+  STATE.lab.pts[k] = Math.max(0, Math.min(32, Number(v) || 0));
+  renderLabTab();
+}
+function resetUnlockedLabPts() {
+  ['H','A','B','C','D','S'].forEach(k => { if (!STATE.labLocks[k]) STATE.lab.pts[k] = 0; });
+  renderLabTab();
+}
+
+function openSpeedHelperModal() { openModal('speedModal'); }
+function applySpeedReverseCalc() {
+  const customS = Number(document.getElementById('speedCustomNum').value);
+  const targetS = customS > 0 ? customS : Number(document.getElementById('speedPresetSelect').value || 169);
+  const mode = document.getElementById('speedModeSel').value;
+  const goalS = mode === 'out' ? targetS + 1 : targetS;
+  const ctx = getLabSelfContext();
+  const multS = (NATURES[ctx.nature] || { S:1 }).S;
+  let found = -1, rS = 0;
+  for (let pt = 0; pt <= 32; pt++) {
+    const raw = Math.floor((ctx.actBase.S + 20 + pt) * multS);
+    let eff = Math.floor(raw * rankMult(STATE.labCond.spdRank));
+    if (ctx.item === 'こだわりスカーフ') eff = Math.floor(eff * 1.5);
+    if (eff >= goalS) { found = pt; rS = raw; break; }
+  }
+  if (found === -1) {
+    showToast(`S32振りでも目標S${goalS}に届きません`, 'warn');
+    return;
+  }
+  STATE.lab.pts.S = found;
+  STATE.labLocks.S = true;
+  closeModal('speedModal');
+  renderLabTab();
+  showToast(`⚡ pt_S=${found} (実数${rS}) をセットし🔒S固定しました`);
+}
+
+function runLabMultiSolver(optMode) {
+  const ctxBase = getLabSelfContext();
+  const c = STATE.labCond;
+  const atkGoals = STATE.labEnemies.filter(e => e.atkGoal && e.atkGoal !== 'none');
+  const defGoals = STATE.labEnemies.filter(e => e.defGoal && e.defGoal !== 'none');
+
+  let reqA = STATE.labLocks.A ? STATE.lab.pts.A : (atkGoals.length > 0 ? 0 : STATE.lab.pts.A);
+  let reqC = STATE.labLocks.C ? STATE.lab.pts.C : (atkGoals.length > 0 ? 0 : STATE.lab.pts.C);
+  const reqS = STATE.lab.pts.S;
+
+  atkGoals.forEach(en => {
+    const mName = STATE.lab.moves[en.atkGoalMoveIdx || 0];
+    const mv = (STATE.masters.moveDict || {})[mName];
+    if (!mv || !mv.power) return;
+    const isSpec = mv.cat === '特殊';
+    if ((isSpec && STATE.labLocks.C) || (!isSpec && STATE.labLocks.A)) return;
+    const enCtx = getEnemyContext(en);
+    const hits = en.atkGoal === 'ohko' ? 1 : 2;
+    for (let pt = (isSpec ? reqC : reqA); pt <= 32; pt++) {
+      const testPts = Object.assign({}, STATE.lab.pts, { A: isSpec ? reqA : pt, C: isSpec ? pt : reqC, S: reqS });
+      const r = computeDamage4096(getLabSelfContext(testPts), enCtx, mName, c.weather, false, c.customMult);
+      if (r.dMin * hits >= enCtx.stats.H) {
+        if (isSpec) reqC = pt; else reqA = pt;
+        break;
+      }
+    }
+  });
+
+  const budget = 66 - reqA - reqC - reqS;
+  if (budget < 0) { showToast(`攻撃・S目標だけで66ptを${Math.abs(budget)}超過しています`, 'warn'); return; }
+
+  const mult = NATURES[ctxBase.nature] || { B:1, D:1 };
+  const hRange = STATE.labLocks.H ? [STATE.lab.pts.H] : Array.from({length: Math.min(32, budget) + 1}, (_, i) => i);
+  const bRange = STATE.labLocks.B ? [STATE.lab.pts.B] : Array.from({length: Math.min(32, budget) + 1}, (_, i) => i);
+  const defCaches = defGoals.map(en => ({ en, enCtx: getEnemyContext(en), mv: en.defGoalMoveName || (en.selectedMoves && en.selectedMoves[0]) || '' }));
+
+  let bestOk = null, bestOkSc = -1, bestFb = null, bestFbSc = -1;
+  for (const h of hRange) {
+    for (const b of bRange) {
+      const d = STATE.labLocks.D ? STATE.lab.pts.D : (budget - h - b);
+      if (d < 0 || d > 32 || (h + b + d) > budget) continue;
+      const rH = ctxBase.actBase.H + 75 + h;
+      const rB = Math.floor((ctxBase.actBase.B + 20 + b) * mult.B);
+      const rD = Math.floor((ctxBase.actBase.D + 20 + d) * mult.D);
+      const sc = optMode === 'phys' ? (rH * rB) : (optMode === 'spec' ? (rH * rD) : ((rH * rB * rD) / (rB + rD)));
+
+      let ok = true;
+      if (defCaches.length > 0) {
+        const defSide = Object.assign({}, ctxBase, { stats: Object.assign({}, ctxBase.stats, { H:rH, B:rB, D:rD }) });
+        for (const dg of defCaches) {
+          if (!dg.mv) continue;
+          const res = computeDamage4096(dg.enCtx, defSide, dg.mv, c.weather, c.hasWall, 1.0);
+          if (res.dMax * (dg.en.defGoal === 'surv2' ? 2 : 1) >= rH) { ok = false; break; }
+        }
+      }
+      if (ok && sc > bestOkSc) { bestOkSc = sc; bestOk = { H:h, A:reqA, B:b, C:reqC, D:d, S:reqS }; }
+      if (sc > bestFbSc) { bestFbSc = sc; bestFb = { H:h, A:reqA, B:b, C:reqC, D:d, S:reqS }; }
+    }
+  }
+  const chosen = bestOk || bestFb;
+  if (chosen) {
+    STATE.lab.pts = chosen;
+    renderLabTab();
+    showToast(bestOk ? `🎯 全目標達成の最適配分を適用しました！` : `⚠️ 一部未達のため最大耐久配分を適用しました`, bestOk ? 'success' : 'warn');
+  }
+}
+
+function appendStatLineToMemo() {
+  const ctx = getLabSelfContext();
+  const pt = STATE.lab.pts;
+  const line = `H${pt.H}-A${pt.A}-B${pt.B}-C${pt.C}-D${pt.D}-S${pt.S} (実数:${ctx.stats.H}-${ctx.stats.A}-${ctx.stats.B}-${ctx.stats.C}-${ctx.stats.D}-${ctx.stats.S})`;
+  STATE.lab.memo = STATE.lab.memo ? (STATE.lab.memo + '\n' + line) : line;
+  document.getElementById('labMemoInput').value = STATE.lab.memo;
+  showToast('現在配分をメモへ追記しました');
+}
+
+async function saveLabPokemon(isNew) {
+  const payload = Object.assign({}, STATE.lab, { isNew: isNew || !STATE.lab.id });
+  try {
+    let savedId = payload.id || ('P' + String((STATE.user.trainedList || []).length + 1).padStart(3, '0'));
+    if (STATE.cfg.gasUrl) {
+      showToast('💾 個体をスプレッドシートへ保存中...', 'warn');
+      const res = await gasPost('savePokemon', payload);
+      if (res && res.savedId) savedId = res.savedId;
+    }
+    const savedObj = JSON.parse(JSON.stringify(STATE.lab));
+    savedObj.id = savedId;
+    const idx = STATE.user.trainedList.findIndex(x => x.id === savedId);
+    if (idx !== -1) STATE.user.trainedList[idx] = savedObj; else STATE.user.trainedList.push(savedObj);
+    STATE.lab.id = savedId;
+    // この個体のマイ仮想敵もローカル紐づけ保存
+    STATE.user.virtualEnemiesMap[savedId] = JSON.parse(JSON.stringify(STATE.labEnemies));
+    if (STATE.cfg.gasUrl && STATE.labEnemies.length > 0) {
+      gasPost('saveVirtualEnemies', { pokemonId: savedId, enemies: STATE.labEnemies }).catch(() => {});
+    }
+    saveLocalCache();
+    renderLabTab();
+    showToast(`✅ ${savedObj.name}（${savedId}）を${isNew ? '新規登録' : '保存'}しました！`);
+  } catch (err) {
+    showToast('保存エラー: ' + err.message, 'error');
+  }
+}
+
+function confirmDeleteLabPokemon() {
+  if (!STATE.lab.id) return;
+  showConfirmDialog('個体の削除', `「${STATE.lab.name} (${STATE.lab.id})」をDB_育成済み個体から削除しますか？`, async () => {
+    const delId = STATE.lab.id;
+    try {
+      if (STATE.cfg.gasUrl) await gasPost('deletePokemon', { id: delId });
+      STATE.user.trainedList = STATE.user.trainedList.filter(p => p.id !== delId);
+      saveLocalCache();
+      showToast(`${delId} を削除しました`);
+      if (STATE.user.trainedList.length > 0) loadPokemonIntoLab(STATE.user.trainedList[0], false);
+      switchMainTab('box');
+    } catch (err) {
+      showToast('削除エラー: ' + err.message, 'error');
+    }
+  });
+}
+
+// ============================================================================
+// 9. 仮想敵2モード（①個体別マイ仮想敵ボード / ②環境上位スキャン）
+// ============================================================================
+function setLabEnemyMode(mode) {
+  STATE.labEnemyMode = mode;
+  ['board', 'scan'].forEach(m => {
+    document.getElementById('labEnemy-' + m).classList.toggle('hidden', m !== mode);
+    document.getElementById('enemyModeBtn-' + m).className = m === mode
+      ? 'py-1.5 rounded-lg text-[11.5px] font-extrabold transition bg-cyan-600 text-white'
+      : 'py-1.5 rounded-lg text-[11.5px] font-extrabold transition text-slate-400';
+  });
+  renderLabTab();
+}
+
+function renderVirtualEnemyBoard(selfCtx) {
+  const c = STATE.labCond;
+  document.getElementById('virtualEnemyCountLabel').textContent = `${STATE.lab.name} のマイ仮想敵: ${STATE.labEnemies.length}体`;
+  const box = document.getElementById('virtualEnemyCards');
+  if (STATE.labEnemies.length === 0) {
+    box.innerHTML = `
+      <div class="bg-slate-950 border border-dashed border-slate-700 rounded-xl p-5 text-center space-y-2">
+        <div class="text-xs text-slate-400">まだこの個体の仮想敵が登録されていません</div>
+        <div class="flex justify-center gap-2">
+          <button onclick="openMultiEnemyModal()" class="px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold">＋ 全キャラから選ぶ</button>
+          <button onclick="setLabEnemyMode('scan')" class="px-3 py-2 rounded-xl bg-slate-800 text-cyan-300 border border-cyan-500/50 text-xs font-bold">📡 上位スキャンから探す</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const natOpts = Object.keys(NATURES).map(k => `<option value="${k}">${k}</option>`).join('');
+  box.innerHTML = STATE.labEnemies.map(en => {
+    const enCtx = getEnemyContext(en);
+    const sDiff = selfCtx.effS - enCtx.effS;
+    const sBadge = sDiff > 0
+      ? `<span class="text-emerald-400 font-extrabold">★先+${sDiff}</span>`
+      : (sDiff < 0 ? `<span class="text-rose-400 font-extrabold">後${sDiff}</span>` : `<span class="text-amber-300 font-extrabold">同速</span>`);
+
+    // 与ダメ（自軍の攻撃技すべて）
+    let atkHtml = '';
+    (STATE.lab.moves || []).forEach((mn, idx) => {
+      const mv = (STATE.masters.moveDict || {})[mn];
+      if (!mv || !mv.power) return;
+      const r = computeDamage4096(selfCtx, enCtx, mn, c.weather, false, c.customMult);
+      const ko = r.eff === 0 ? '無効' : (r.dMin >= enCtx.stats.H ? '確1' : (r.dMax >= enCtx.stats.H ? `乱1(${r.ohkoPct}%)` : (r.dMin * 2 >= enCtx.stats.H ? '確2' : (r.dMax * 2 >= enCtx.stats.H ? `乱2(${r.ko2Pct}%)` : '確3〜'))));
+      atkHtml += buildHpBarHtml(r.pMin, r.pMax, `与[${mn}] ${r.dMin}〜${r.dMax} (${r.pMin}-${r.pMax}% / ${ko})`);
+    });
+    if (!atkHtml) atkHtml = `<div class="text-[11px] text-slate-500">攻撃技を設定してください</div>`;
+
+    // 被ダメ（選択中チップ技）
+    const topMoves = Array.isArray(en.topMoves) ? en.topMoves : [];
+    const selMoves = (Array.isArray(en.selectedMoves) && en.selectedMoves.length > 0) ? en.selectedMoves : topMoves.slice(0, 3).map(x => x.name);
+    let defHtml = '';
+    selMoves.forEach(em => {
+      const mv = (STATE.masters.moveDict || {})[em];
+      if (!mv || !mv.power) return;
+      const r = computeDamage4096(enCtx, selfCtx, em, c.weather, c.hasWall, 1.0);
+      const sv = r.eff === 0 ? '無効' : (r.dMax * 2 < selfCtx.stats.H ? '確3耐' : (r.dMax < selfCtx.stats.H ? '確耐え' : (r.dMin < selfCtx.stats.H ? `⚠️乱1(${r.ohkoPct}%)` : '❌確1')));
+      defHtml += buildHpBarHtml(r.pMin, r.pMax, `被[${em}] ${r.dMin}〜${r.dMax} (${r.pMin}-${r.pMax}% / ${sv})`);
+    });
+
+    const chipsHtml = topMoves.length > 0 ? `
+      <div class="flex flex-wrap gap-1 pt-0.5">
+        ${topMoves.slice(0, 10).map(tm => {
+          const act = selMoves.includes(tm.name);
+          const safe = escapeHtml(tm.name).replace(/'/g, "\\'");
+          return `<button onclick="toggleVirtualEnemyMove(${en.uid}, '${safe}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${act ? 'bg-rose-900 text-rose-100 border-rose-400' : 'bg-slate-900 text-slate-400 border-slate-700'}">${escapeHtml(tm.name)}${tm.pct ? ' ' + escapeHtml(tm.pct) : ''}</button>`;
+        }).join('')}
+      </div>
+    ` : '';
+
+    return `
+      <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <strong class="text-xs font-extrabold text-white">${escapeHtml(enCtx.megaName || en.name)}</strong>
+              <span class="text-[10px] text-slate-400">${escapeHtml(en.form || '')} / ${escapeHtml(en.nature)} / ${escapeHtml(en.item || '無')}</span>
+            </div>
+            <div class="text-[10px] font-mono text-slate-400">H${enCtx.stats.H}-A${enCtx.stats.A}-B${enCtx.stats.B}-C${enCtx.stats.C}-D${enCtx.stats.D}-S${enCtx.effS} ｜ ${sBadge}</div>
+          </div>
+          <div class="flex gap-1 shrink-0">
+            <button onclick="toggleVirtualEnemyEditor(${en.uid})" class="px-2 py-1 rounded-lg bg-slate-800 text-sky-300 border border-slate-700 text-[10px] font-bold">⚙️</button>
+            <button onclick="removeVirtualEnemy(${en.uid})" class="px-2 py-1 rounded-lg bg-rose-950 text-rose-300 border border-rose-800 text-[10px] font-bold">✕</button>
+          </div>
+        </div>
+
+        <div class="space-y-1">${atkHtml}</div>
+        ${chipsHtml}
+        <div class="space-y-1">${defHtml}</div>
+
+        <!-- 目標ミニバー（多目的自動計算用） -->
+        <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] pt-1 border-t border-slate-800">
+          <span class="text-emerald-400 font-bold">🎯目標:</span>
+          <select onchange="updateVirtualEnemy(${en.uid}, 'atkGoal', this.value)" class="bg-slate-900 text-white rounded px-1.5 py-1 border border-slate-700">
+            <option value="none" ${en.atkGoal==='none'?'selected':''}>与:なし</option>
+            <option value="ohko" ${en.atkGoal==='ohko'?'selected':''}>与:確1</option>
+            <option value="2hko" ${en.atkGoal==='2hko'?'selected':''}>与:確2</option>
+          </select>
+          <select onchange="updateVirtualEnemy(${en.uid}, 'defGoal', this.value)" class="bg-slate-900 text-white rounded px-1.5 py-1 border border-slate-700">
+            <option value="none" ${en.defGoal==='none'?'selected':''}>耐:なし</option>
+            <option value="surv1" ${en.defGoal==='surv1'?'selected':''}>耐:確耐え</option>
+            <option value="surv2" ${en.defGoal==='surv2'?'selected':''}>耐:確3耐え</option>
+          </select>
+        </div>
+
+        ${en.editorOpen ? `
+          <div class="bg-slate-900 border border-sky-500/40 rounded-xl p-2.5 space-y-2 text-[11px]">
+            <div class="grid grid-cols-2 gap-1.5">
+              <select onchange="updateVirtualEnemy(${en.uid}, 'nature', this.value)" class="bg-slate-950 text-white px-2 py-1.5 rounded-lg border border-slate-700">${natOpts.replace(`value="${en.nature}"`, `value="${en.nature}" selected`)}</select>
+              <input type="text" value="${escapeHtml(en.item || '')}" onchange="updateVirtualEnemy(${en.uid}, 'item', this.value)" placeholder="持ち物名" class="bg-slate-950 text-amber-200 px-2 py-1.5 rounded-lg border border-slate-700">
+            </div>
+            <div class="grid grid-cols-6 gap-1 text-center">
+              ${['H','A','B','C','D','S'].map(sk => `
+                <div><div class="text-[9.5px] text-slate-400">${sk}</div>
+                <input type="number" min="0" max="32" value="${en.pts[sk]||0}" onchange="updateVirtualEnemyPt(${en.uid}, '${sk}', this.value)" class="w-full bg-slate-950 text-white text-center font-mono py-1 rounded border border-slate-700"></div>
+              `).join('')}
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="openMovePickerModalForEnemy(${en.uid})" class="px-2.5 py-1 rounded-lg bg-sky-800 text-white text-[10.5px] font-bold">＋ 相手の技を追加</button>
+              <span>攻R:<select onchange="updateVirtualEnemy(${en.uid}, 'atkRank', Number(this.value))" class="bg-slate-950 text-white rounded px-1 py-0.5 border border-slate-700">${[2,1,0,-1].map(v=>`<option value="${v}" ${en.atkRank===v?'selected':''}>${v>0?'+'+v:v}</option>`).join('')}</select></span>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleVirtualEnemyMove(uid, moveName) {
+  const en = STATE.labEnemies.find(e => e.uid === uid);
+  if (!en) return;
+  if (!Array.isArray(en.selectedMoves)) en.selectedMoves = [];
+  const i = en.selectedMoves.indexOf(moveName);
+  if (i !== -1) en.selectedMoves.splice(i, 1); else en.selectedMoves.push(moveName);
+  renderLabTab();
+}
+function toggleVirtualEnemyEditor(uid) {
+  const en = STATE.labEnemies.find(e => e.uid === uid);
+  if (en) { en.editorOpen = !en.editorOpen; renderLabTab(); }
+}
+function updateVirtualEnemy(uid, field, val) {
+  const en = STATE.labEnemies.find(e => e.uid === uid);
+  if (en) { en[field] = val; renderLabTab(); }
+}
+function updateVirtualEnemyPt(uid, stat, val) {
+  const en = STATE.labEnemies.find(e => e.uid === uid);
+  if (en) { en.pts[stat] = Math.max(0, Math.min(32, Number(val) || 0)); renderLabTab(); }
+}
+function removeVirtualEnemy(uid) {
+  STATE.labEnemies = STATE.labEnemies.filter(e => e.uid !== uid);
+  renderLabTab();
+}
+
+async function saveVirtualEnemiesToGas() {
+  if (!STATE.lab.id) { showToast('先に個体を「💾 保存」してからマイ仮想敵を保存してください', 'warn'); return; }
+  STATE.user.virtualEnemiesMap[STATE.lab.id] = JSON.parse(JSON.stringify(STATE.labEnemies));
+  saveLocalCache();
+  try {
+    if (STATE.cfg.gasUrl) {
+      await gasPost('saveVirtualEnemies', { pokemonId: STATE.lab.id, enemies: STATE.labEnemies });
+    }
+    showToast(`✅ ${STATE.lab.name} のマイ仮想敵（${STATE.labEnemies.length}体）を保存しました！`);
+  } catch (err) {
+    showToast('仮想敵保存エラー: ' + err.message, 'error');
+  }
+}
+
+// モード②：環境上位スキャン（ボーダー自動抽出）
+function setScanFilter(f) {
+  STATE.scanFilter = f;
+  ['defBorder','atkBorder','spdNear','all'].forEach(k => {
+    const btn = document.getElementById('scanBtn-' + k);
+    btn.className = k === f
+      ? 'px-2.5 py-1.5 rounded-full text-[11px] font-bold border shrink-0 bg-rose-700 text-white border-rose-400'
+      : 'px-2.5 py-1.5 rounded-full text-[11px] font-bold border shrink-0 bg-slate-800 text-slate-300 border-slate-700';
+  });
+  renderLabTab();
+}
+
+function renderMetaScanner(selfCtx) {
+  const c = STATE.labCond;
+  const metaList = (STATE.masters.metaList || []).slice(0, 90);
+  const rows = [];
+
+  metaList.forEach(m => {
+    const enCtx = getEnemyContext(m);
+    const sDiff = selfCtx.effS - enCtx.effS;
+
+    let bestAtk = { move:'', pMin:0, pMax:0 };
+    (STATE.lab.moves || []).forEach(mn => {
+      const r = computeDamage4096(selfCtx, enCtx, mn, c.weather, false, c.customMult);
+      if (r.pMax > bestAtk.pMax) bestAtk = { move: mn, pMin: r.pMin, pMax: r.pMax };
+    });
+
+    let worstDef = { move:'', pMin:0, pMax:0 };
+    (m.topMoves || []).slice(0, 4).forEach(tm => {
+      const r = computeDamage4096(enCtx, selfCtx, tm.name, c.weather, c.hasWall, 1.0);
+      if (r.pMax > worstDef.pMax) worstDef = { move: tm.name, pMin: r.pMin, pMax: r.pMax };
+    });
+
+    let hit = false, badge = '';
+    if (STATE.scanFilter === 'defBorder') {
+      if (worstDef.pMax >= 80 && worstDef.pMin <= 125) { hit = true; badge = `被[${worstDef.move}] ${worstDef.pMin}-${worstDef.pMax}%`; }
+    } else if (STATE.scanFilter === 'atkBorder') {
+      if ((bestAtk.pMax >= 85 && bestAtk.pMin <= 105) || (bestAtk.pMax >= 42 && bestAtk.pMin <= 56)) { hit = true; badge = `与[${bestAtk.move}] ${bestAtk.pMin}-${bestAtk.pMax}%`; }
+    } else if (STATE.scanFilter === 'spdNear') {
+      if (Math.abs(sDiff) <= 15) { hit = true; badge = `S差 ${sDiff >= 0 ? '+' + sDiff : sDiff} (自${selfCtx.effS} vs 敵${enCtx.effS})`; }
+    } else {
+      hit = true;
+      badge = `与${bestAtk.pMax}% / 被${worstDef.pMax}% / S${enCtx.effS}`;
+    }
+
+    if (hit) rows.push({ m, enCtx, sDiff, bestAtk, worstDef, badge });
+  });
+
+  const out = document.getElementById('metaScanResults');
+  if (rows.length === 0) {
+    out.innerHTML = `<div class="bg-slate-950 border border-slate-800 rounded-xl p-4 text-center text-xs text-slate-400">この条件に該当する環境上位ボーダーはありません（別フィルターまたは「📋 DB貼付取込」をお試しください）</div>`;
+    return;
+  }
+
+  out.innerHTML = rows.slice(0, 40).map(item => `
+    <div class="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-xs font-extrabold text-white truncate">${escapeHtml(item.m.name)} <span class="text-[10px] text-slate-400 font-normal">${escapeHtml(item.m.form)} / ${escapeHtml(item.m.item || '無')}</span></div>
+        <div class="text-[10.5px] font-bold text-amber-300 truncate">${escapeHtml(item.badge)}</div>
+      </div>
+      <button onclick="addMetaEntryToBoard('${escapeHtml(item.m.eid)}')" class="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-[10.5px] font-extrabold shrink-0">
+        ＋追加
+      </button>
+    </div>
+  `).join('');
+}
+
+function addMetaEntryToBoard(eid) {
+  const m = (STATE.masters.metaList || []).find(x => x.eid === eid);
+  if (!m) return;
+  const tMoves = (m.topMoves || []).slice(0, 10);
+  STATE.labEnemies.push({
+    uid: STATE.nextEnemyUid++, name: m.name, form: m.form, nature: m.nature,
+    pts: Object.assign({H:0,A:0,B:0,C:0,D:0,S:0}, m.pts), ability: m.ability, item: m.item,
+    topMoves: tMoves, selectedMoves: tMoves.slice(0, 3).map(x => x.name),
+    atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName: tMoves[0]?.name || '', editorOpen:false
+  });
+  showToast(`⭐ ${m.name} (${m.form}) をマイ仮想敵に追加しました`);
+  setLabEnemyMode('board');
+}
+
+function quickAddEnemyByName(pokeName) {
+  const mHit = (STATE.masters.metaList || []).find(m => m.name === pokeName);
+  if (mHit) {
+    addMetaEntryToBoard(mHit.eid);
+    return;
+  }
+  const z = (STATE.masters.zukanMap || {})[pokeName] || {};
+  STATE.labEnemies.push({
+    uid: STATE.nextEnemyUid++, name: pokeName, form: '標準カスタム', nature: 'ようき',
+    pts: {H:2,A:32,B:0,C:0,D:0,S:32}, ability: z.abil1 || '', item: '',
+    topMoves: [], selectedMoves: ['じしん'], atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName:'じしん', editorOpen:true
+  });
+  showToast(`⭐ ${pokeName} をマイ仮想敵へ追加しました`);
+  setLabEnemyMode('board');
+}
+
+// 仮想敵ポチポチ複数追加モーダル
+function openMultiEnemyModal() {
+  STATE.multiEnemySelected = new Set();
+  document.getElementById('multiEnemySearch').value = '';
+  renderMultiEnemyPicker();
+  openModal('multiEnemyModal');
+}
+
+function toggleMultiEnemyScope() {
+  STATE.multiEnemyMetaOnly = !STATE.multiEnemyMetaOnly;
+  const btn = document.getElementById('multiEnemyScopeBtn');
+  btn.textContent = STATE.multiEnemyMetaOnly ? '★メタ優先' : '📚全図鑑';
+  renderMultiEnemyPicker();
+}
+
+function renderMultiEnemyPicker() {
+  const q = normSearch(document.getElementById('multiEnemySearch').value);
+  const items = [];
+  if (STATE.multiEnemyMetaOnly && !q) {
+    (STATE.masters.metaList || []).slice(0, 80).forEach(m => {
+      items.push({ key: 'meta:' + m.eid, title: `${m.name} [${m.form}]`, sub: `${m.nature} / ${m.item || '無'} / 技:${(m.topMoves||[]).slice(0,2).map(x=>x.name).join(',')}` });
+    });
+  } else {
+    (STATE.masters.metaList || []).forEach(m => {
+      if (!q || normSearch(m.name + ' ' + m.form).includes(q)) {
+        items.push({ key: 'meta:' + m.eid, title: `★ ${m.name} [${m.form}]`, sub: `${m.nature} / ${m.item || '無'}` });
+      }
+    });
+    Object.keys(STATE.masters.zukanMap || {}).forEach(nm => {
+      if (!q || normSearch(nm).includes(q)) {
+        const z = STATE.masters.zukanMap[nm];
+        items.push({ key: 'zukan:' + nm, title: nm, sub: `${z.type1}${z.type2?'/'+z.type2:''} / H${z.H}-A${z.A}-B${z.B}-C${z.C}-D${z.D}-S${z.S}` });
+      }
+    });
+  }
+
+  document.getElementById('multiEnemyList').innerHTML = items.slice(0, 120).map(it => {
+    const chk = STATE.multiEnemySelected.has(it.key);
+    const safeKey = escapeHtml(it.key).replace(/'/g, "\\'");
+    return `
+      <button onclick="toggleMultiEnemyKey('${safeKey}')" class="w-full text-left px-3 py-2 rounded-xl border flex items-center justify-between gap-2 transition ${chk ? 'bg-cyan-950 border-cyan-400' : 'bg-slate-950 border-slate-800'}">
+        <div class="min-w-0">
+          <div class="text-xs font-extrabold text-white truncate">${escapeHtml(it.title)}</div>
+          <div class="text-[10px] text-slate-400 truncate">${escapeHtml(it.sub)}</div>
+        </div>
+        <span class="text-base shrink-0">${chk ? '☑️' : '⬜'}</span>
+      </button>
+    `;
+  }).join('');
+  document.getElementById('multiEnemySelectedCount').textContent = `${STATE.multiEnemySelected.size}体 選択中`;
+}
+
+function toggleMultiEnemyKey(k) {
+  if (STATE.multiEnemySelected.has(k)) STATE.multiEnemySelected.delete(k);
+  else STATE.multiEnemySelected.add(k);
+  renderMultiEnemyPicker();
+}
+
+function commitMultiEnemies() {
+  let added = 0;
+  STATE.multiEnemySelected.forEach(k => {
+    if (k.startsWith('meta:')) {
+      const m = (STATE.masters.metaList || []).find(x => x.eid === k.slice(5));
+      if (m) {
+        const tm = (m.topMoves || []).slice(0, 10);
+        STATE.labEnemies.push({
+          uid: STATE.nextEnemyUid++, name: m.name, form: m.form, nature: m.nature,
+          pts: Object.assign({H:0,A:0,B:0,C:0,D:0,S:0}, m.pts), ability: m.ability, item: m.item,
+          topMoves: tm, selectedMoves: tm.slice(0, 3).map(x => x.name),
+          atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName: tm[0]?.name || '', editorOpen:false
+        });
+        added++;
+      }
+    } else if (k.startsWith('zukan:')) {
+      const nm = k.slice(6);
+      const z = (STATE.masters.zukanMap || {})[nm] || {};
+      STATE.labEnemies.push({
+        uid: STATE.nextEnemyUid++, name: nm, form: 'カスタム', nature: 'ようき',
+        pts: {H:2,A:32,B:0,C:0,D:0,S:32}, ability: z.abil1 || '', item: '',
+        topMoves: [], selectedMoves: ['じしん'],
+        atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName:'じしん', editorOpen:true
+      });
+      added++;
+    }
+  });
+  closeModal('multiEnemyModal');
+  renderLabTab();
+  if (added > 0) showToast(`⭐ ${added}体の仮想敵を追加しました（「💾 敵保存」でシートへ保存できます）`);
+}
+
+// ============================================================================
+// 10. バトルDB コピペ1発解析（外部サイト仕様変更でも詰まない保険機能）
+// ============================================================================
+function openMetaPasteModal() {
+  document.getElementById('metaPasteInput').value = '';
+  document.getElementById('metaPastePreview').classList.add('hidden');
+  STATE.parsedPasteEntries = [];
+  openModal('metaPasteModal');
+}
+
+function parsePastedBattleDb() {
+  const raw = document.getElementById('metaPasteInput').value.trim();
+  if (!raw) { showToast('テキストを貼り付けてください', 'warn'); return; }
+
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const zm = STATE.masters.zukanMap || {};
+
+  // ポケモン名検出
+  let pokeName = '';
+  for (const ln of lines.slice(0, 20)) {
+    const m = ln.match(/^(.+?)のデータ/);
+    if (m && zm[m[1].trim()]) { pokeName = m[1].trim(); break; }
+    if (zm[ln]) { pokeName = ln; break; }
+  }
+  if (!pokeName) {
+    const zKeys = Object.keys(zm).sort((a, b) => b.length - a.length);
+    for (const k of zKeys) {
+      if (raw.includes(k)) { pokeName = k; break; }
+    }
+  }
+  if (!pokeName) { showToast('ポケモン名を検出できませんでした。ページ先頭からコピーしてください。', 'warn'); return; }
+
+  // 使用率データ以降に絞る
+  const uIdx = lines.findIndex(l => l.includes('使用率データ'));
+  const scope = uIdx >= 0 ? lines.slice(uIdx) : lines;
+  const flat = scope.join('\n');
+
+  const sliceSec = (starts, stops) => {
+    const si = scope.findIndex(l => starts.includes(l));
+    if (si === -1) return [];
+    let s = si + 1;
+    while (s < scope.length && starts.includes(scope[s])) s++;
+    let e = scope.length;
+    for (let i = s; i < scope.length; i++) if (stops.includes(scope[i])) { e = i; break; }
+    return scope.slice(s, e);
+  };
+
+  const extractList = (sec, limit) => {
+    const out = [], seen = new Set();
+    for (let i = 0; i < sec.length && out.length < limit; i++) {
+      const m = sec[i].match(/^(?:\d+\s+)?([^\d%]+?)\s*(?:[（(][HABCDS]↑[HABCDS]↓[）)])?\s*([\d.]+%)/);
+      if (m) {
+        const nm = m[1].trim();
+        if (nm && !seen.has(nm)) { seen.add(nm); out.push({ name: nm, pct: m[2] }); }
+      }
+    }
+    return out;
+  };
+
+  const moves = extractList(sliceSec(['技'], ['特性','能力補正','持ち物']), 10);
+  const abils = extractList(sliceSec(['特性'], ['能力補正','持ち物','能力ポイント']), 2);
+  const nats  = extractList(sliceSec(['能力補正','性格'], ['持ち物','能力ポイント']), 6);
+  const items = extractList(sliceSec(['持ち物','もちもの'], ['能力ポイント','同じチーム']), 6);
+
+  // 能力ポイントブロック抽出
+  const ptsSecText = sliceSec(['能力ポイント'], ['同じチーム','倒したポケモン']).join(' ');
+  const spreads = [];
+  const rx = /((?:[HABCDS]\s*\d{1,2}\s*){2,6})/g;
+  let sm;
+  const seenSig = new Set();
+  while ((sm = rx.exec(ptsSecText)) !== null && spreads.length < 3) {
+    const pts = { H:0, A:0, B:0, C:0, D:0, S:0 };
+    const sr = /([HABCDS])\s*(\d{1,2})/g;
+    let m2;
+    while ((m2 = sr.exec(sm[1])) !== null) pts[m2[1]] = Math.min(32, Number(m2[2]) || 0);
+    const sig = `${pts.H}-${pts.A}-${pts.B}-${pts.C}-${pts.D}-${pts.S}`;
+    if (!seenSig.has(sig) && (pts.H + pts.A + pts.B + pts.C + pts.D + pts.S) > 0) {
+      seenSig.add(sig);
+      const topKeys = ['H','A','B','C','D','S'].filter(k => pts[k] >= 16).join('') || '調整';
+      spreads.push({ label: `${spreads.length + 1}位_${topKeys}`, pts });
+    }
+  }
+  if (spreads.length === 0) spreads.push({ label: 'コピペ標準', pts: { H:2, A:32, B:0, C:0, D:0, S:32 } });
+
+  STATE.parsedPasteEntries = spreads.map((sp, idx) => ({
+    name: pokeName,
+    form: sp.label,
+    nature: (nats[0] && NATURES[nats[0].name]) ? nats[0].name : 'ようき',
+    pts: sp.pts,
+    ability: (abils[0] && abils[0].name) || (zm[pokeName]?.abil1 || ''),
+    item: (items[idx] || items[0] || {}).name || '',
+    rank: 1,
+    topMoves: moves
+  }));
+
+  const prev = document.getElementById('metaPastePreview');
+  prev.classList.remove('hidden');
+  prev.innerHTML = `
+    <div class="font-extrabold text-emerald-300">✅ 解析成功：${escapeHtml(pokeName)}（${STATE.parsedPasteEntries.length}型・技${moves.length}種）</div>
+    <div class="text-[11px] text-slate-300">技TOP: ${escapeHtml(moves.slice(0,5).map(x=>x.name).join(' / ') || '-')}</div>
+    ${STATE.parsedPasteEntries.map(e => `<div class="text-[11px] font-mono text-amber-200">・${escapeHtml(e.form)}: ${escapeHtml(e.nature)} / ${escapeHtml(e.item||'無')} / ${e.pts.H}-${e.pts.A}-${e.pts.B}-${e.pts.C}-${e.pts.D}-${e.pts.S}</div>`).join('')}
+    <button onclick="commitPastedMetaEntries()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold border border-emerald-400">
+      💾 M_環境メタへ保存 ＆ マイ仮想敵に追加
+    </button>
+  `;
+}
+
+async function commitPastedMetaEntries() {
+  const entries = STATE.parsedPasteEntries;
+  if (!entries.length) return;
+  try {
+    if (STATE.cfg.gasUrl) {
+      showToast('💾 M_環境メタへ保存中...', 'warn');
+      await gasPost('upsertMeta', { entries });
+    }
+    entries.forEach(en => {
+      const eid = 'E' + String((STATE.masters.metaList || []).length + 1).padStart(3, '0');
+      const obj = Object.assign({ eid }, en);
+      STATE.masters.metaList.unshift(obj);
+    });
+    // 1位型を即マイ仮想敵に追加
+    const first = entries[0];
+    STATE.labEnemies.push({
+      uid: STATE.nextEnemyUid++, name: first.name, form: first.form, nature: first.nature,
+      pts: Object.assign({}, first.pts), ability: first.ability, item: first.item,
+      topMoves: first.topMoves, selectedMoves: first.topMoves.slice(0, 3).map(x => x.name),
+      atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName: first.topMoves[0]?.name || '', editorOpen:false
+    });
+    saveLocalCache();
+    closeModal('metaPasteModal');
+    setLabEnemyMode('board');
+    showToast(`✅ ${first.name} を取り込み、マイ仮想敵へ追加しました！`);
+  } catch (err) {
+    showToast('取込保存エラー: ' + err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 11. 汎用検索ピッカー（ポケモン・技・持ち物・敵技）
+// ============================================================================
+function openPokePickerModal(mode) {
+  STATE.pickerCtx = { mode };
+  document.getElementById('pickerModalTitle').textContent = 'ポケモンを選択';
+  document.getElementById('pickerSearchInput').value = '';
+  renderPickerList();
+  openModal('pickerModal');
+}
+function openItemPickerModal() {
+  STATE.pickerCtx = { mode: 'item' };
+  document.getElementById('pickerModalTitle').textContent = '持ち物を選択';
+  document.getElementById('pickerSearchInput').value = '';
+  renderPickerList();
+  openModal('pickerModal');
+}
+function openMovePickerModal(slotIdx) {
+  STATE.pickerCtx = { mode: 'move', slotIdx };
+  document.getElementById('pickerModalTitle').textContent = `技${slotIdx + 1}を選択（2文字検索）`;
+  document.getElementById('pickerSearchInput').value = '';
+  renderPickerList();
+  openModal('pickerModal');
+}
+function openMovePickerModalForEnemy(uid) {
+  STATE.pickerCtx = { mode: 'enemyMove', uid };
+  document.getElementById('pickerModalTitle').textContent = '仮想敵に追加する技を選択';
+  document.getElementById('pickerSearchInput').value = '';
+  renderPickerList();
+  openModal('pickerModal');
+}
+
+function renderPickerList() {
+  const q = normSearch(document.getElementById('pickerSearchInput').value);
+  const mode = STATE.pickerCtx.mode;
+  let list = [];
+
+  if (mode === 'labSelf') {
+    list = Object.keys(STATE.masters.zukanMap || {}).filter(k => !q || normSearch(k).includes(q)).slice(0, 120).map(k => {
+      const z = STATE.masters.zukanMap[k];
+      return { val: k, label: k, sub: `${z.type1}${z.type2?'/'+z.type2:''} ｜ H${z.H}-A${z.A}-B${z.B}-C${z.C}-D${z.D}-S${z.S}` };
+    });
+  } else if (mode === 'item') {
+    list = [{ val:'', label:'(持ち物なし)', sub:'' }].concat(
+      (STATE.masters.itemList || []).filter(k => !q || normSearch(k).includes(q)).slice(0, 120).map(k => ({ val:k, label:k, sub:'' }))
+    );
+  } else if (mode === 'move' || mode === 'enemyMove') {
+    const md = STATE.masters.moveDict || {};
+    const keys = Object.keys(md).filter(k => !q || normSearch(k + ' ' + md[k].type).includes(q)).slice(0, 120);
+    list = (mode === 'move' ? [{ val:'', label:'(技を外す)', sub:'' }] : []).concat(
+      keys.map(k => ({ val:k, label:k, sub:`${md[k].type} / ${md[k].cat} / 威力${md[k].power}` }))
+    );
+  }
+
+  document.getElementById('pickerListContainer').innerHTML = list.map(it => {
+    const safeVal = escapeHtml(it.val).replace(/'/g, "\\'");
+    return `
+      <button onclick="selectPickerItem('${safeVal}')" class="w-full text-left bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+        <strong class="text-xs text-white truncate">${escapeHtml(it.label)}</strong>
+        <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(it.sub)}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function selectPickerItem(val) {
+  const ctx = STATE.pickerCtx;
+  if (ctx.mode === 'labSelf') {
+    STATE.lab.name = val;
+    const z = (STATE.masters.zukanMap || {})[val] || {};
+    STATE.lab.ability = z.abil1 || '';
+  } else if (ctx.mode === 'item') {
+    STATE.lab.item = val;
+  } else if (ctx.mode === 'move') {
+    if (!Array.isArray(STATE.lab.moves)) STATE.lab.moves = ['','','',''];
+    STATE.lab.moves[ctx.slotIdx] = val;
+  } else if (ctx.mode === 'enemyMove') {
+    const en = STATE.labEnemies.find(e => e.uid === ctx.uid);
+    if (en && val) {
+      if (!Array.isArray(en.selectedMoves)) en.selectedMoves = [];
+      if (!en.selectedMoves.includes(val)) en.selectedMoves.push(val);
+    }
+  }
+  closeModal('pickerModal');
+  renderLabTab();
+}
+
+function copyLabAiPrompt() {
+  const ctx = getLabSelfContext();
+  const pt = STATE.lab.pts;
+  const enLines = STATE.labEnemies.map(en => `- ${en.name}(${en.form}/${en.nature}/${en.item||'無'})`).join('\n');
+  const txt =
+`【Pokemon Champions 個体調整相談】
+■ 個体: ${ctx.name}${ctx.megaName ? ' (→' + ctx.megaName + ')' : ''} / ${STATE.lab.formTitle}
+■ 性格: ${ctx.nature} / 特性: ${ctx.ability} / 持ち物: ${ctx.item || 'なし'}
+■ 66pt配分: H${pt.H}-A${pt.A}-B${pt.B}-C${pt.C}-D${pt.D}-S${pt.S}
+■ 実数値: H${ctx.stats.H}-A${ctx.stats.A}-B${ctx.stats.B}-C${ctx.stats.C}-D${ctx.stats.D}-S${ctx.stats.S}
+■ 技: ${(STATE.lab.moves||[]).filter(Boolean).join(' / ')}
+■ 意図メモ: ${STATE.lab.memo || 'なし'}
+■ 意識しているマイ仮想敵:
+${enLines || 'なし'}
+
+この66pt配分の効率（11nや確定数境界）と改善案を提案してください。`;
+  copyTextFallback(txt, '🤖 AI調整相談プロンプトをコピーしました！');
+}
+
+// ============================================================================
+// 12. TAB 3: 📝 対戦振り返りログ ＆ ラボ即検証 ＆ NotebookLM更新
+// ============================================================================
+function renderLogTab() {
+  const logs = STATE.user.battleLogs || [];
+  const wins = logs.filter(l => l.winLose === 'WIN').length;
+  const wr = logs.length ? Math.round((wins / logs.length) * 1000) / 10 : 0;
+  document.getElementById('logAnalyticsMini').textContent = `累計 ${logs.length}戦 ${wins}勝 ${logs.length - wins}敗（勝率 ${wr}%）`;
+
+  // パーティプルダウン
+  const pts = STATE.user.partyList || [];
+  const ptSel = document.getElementById('logPartySelect');
+  ptSel.innerHTML = pts.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === STATE.logDraft.ptId ? 'selected' : ''}>${escapeHtml(p.id)}: ${escapeHtml(p.name)}</option>`).join('');
+  const activePt = pts.find(p => p.id === STATE.logDraft.ptId) || pts[0];
+  if (activePt) STATE.logDraft.ptId = activePt.id;
+
+  // 自軍選出チップ ＆ 宿題対象プルダウン
+  const tList = STATE.user.trainedList || [];
+  const ptMembers = activePt
+    ? activePt.memberIds.map(id => tList.find(p => p.id === id)).filter(Boolean)
+    : tList.slice(0, 6);
+
+  document.getElementById('logSelfChipsGrid').innerHTML = ptMembers.map((p, idx) => {
+    const picked = STATE.logDraft.selfPicked[idx];
+    const lead = STATE.logDraft.selfLeadIdx === idx;
+    return `
+      <div onclick="toggleLogSelfPick(${idx})" class="cursor-pointer rounded-xl p-1.5 border text-center transition ${lead ? 'bg-amber-950/60 border-amber-400' : (picked ? 'bg-emerald-950/70 border-emerald-500' : 'bg-slate-950 border-slate-800')}">
+        <div class="text-[11px] font-extrabold text-white truncate">${escapeHtml(p.name)}</div>
+        <div class="flex justify-center gap-1 mt-1">
+          <span class="text-[9.5px] ${picked ? 'text-emerald-300 font-bold' : 'text-slate-500'}">${picked ? '選出' : '控'}</span>
+          <button onclick="event.stopPropagation(); setLogSelfLead(${idx})" class="px-1 rounded text-[9.5px] font-bold ${lead ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-400'}">🚩</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const issueSel = document.getElementById('logIssueTargetSelect');
+  const prevIssue = STATE.logDraft.issueTargetId;
+  issueSel.innerHTML = `<option value="">宿題対象個体: なし（記録のみ）</option>` +
+    ptMembers.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === prevIssue ? 'selected' : ''}>📌 課題対象: ${escapeHtml(p.name)} (${escapeHtml(p.id)})</option>`).join('');
+
+  // 相手6体チップ
+  document.getElementById('logOppChipsGrid').innerHTML = STATE.logDraft.oppTeam.map((nm, idx) => {
+    const picked = STATE.logDraft.oppPicked[idx];
+    const lead = STATE.logDraft.oppLeadIdx === idx;
+    return `
+      <div onclick="toggleLogOppPick(${idx})" class="cursor-pointer rounded-xl p-1.5 border text-center transition ${lead && nm ? 'bg-rose-950/70 border-rose-400' : (picked && nm ? 'bg-sky-950/70 border-sky-500' : 'bg-slate-950 border-slate-800')}">
+        <div class="text-[11px] font-extrabold ${nm ? 'text-white' : 'text-slate-600'} truncate">${escapeHtml(nm || `相手${idx + 1}`)}</div>
+        ${nm ? `
+          <div class="flex justify-center gap-1 mt-1">
+            <span class="text-[9.5px] ${picked ? 'text-sky-300 font-bold' : 'text-slate-500'}">${picked ? '選出' : '未'}</span>
+            <button onclick="event.stopPropagation(); setLogOppLead(${idx})" class="px-1 rounded text-[9.5px] font-bold ${lead ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-400'}">🚩</button>
+          </div>
+        ` : `<div class="text-[9px] text-slate-600 mt-1">一括入力で反映</div>`}
+      </div>
+    `;
+  }).join('');
+
+  // 課題タグチップ
+  document.getElementById('logTagChips').innerHTML = ISSUE_TAGS.map(tg => {
+    const act = STATE.logDraft.tags.includes(tg);
+    return `<button onclick="toggleLogTag('${tg}')" class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${act ? 'bg-amber-600 text-white border-amber-300' : 'bg-slate-950 text-slate-300 border-slate-700'}">${tg}</button>`;
+  }).join('');
+
+  // ログ履歴一覧
+  const filteredLogs = STATE.logUnresolvedOnly ? logs.filter(l => l.issueTargetId && !l.issueResolved) : logs;
+  const listEl = document.getElementById('battleLogsList');
+  if (filteredLogs.length === 0) {
+    listEl.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 text-center text-xs text-slate-400">表示する対戦ログがありません</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filteredLogs.slice(0, 30).map(l => {
+    const isWin = l.winLose === 'WIN';
+    const targetP = l.issueTargetId ? tList.find(p => p.id === l.issueTargetId) : null;
+    return `
+      <div class="bg-slate-900 border ${l.issueTargetId && !l.issueResolved ? 'border-amber-500/70' : 'border-slate-800'} rounded-2xl p-3 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-md text-[10.5px] font-extrabold ${isWin ? 'bg-emerald-700 text-white' : 'bg-rose-800 text-rose-100'}">${escapeHtml(l.winLose)}</span>
+            <span class="text-[10.5px] font-mono text-slate-400">${escapeHtml(l.matchId)} / ${escapeHtml(l.date)}</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-amber-300">初手:${escapeHtml(l.leadResult || '五分')}</span>
+        </div>
+        <div class="text-xs font-bold text-white">
+          🚩 自[${escapeHtml(l.selfLead || l.selfPicks[0] || '-')}] vs 敵[${escapeHtml(l.oppLead || l.oppPicks[0] || '-')}]
+        </div>
+        <div class="text-[10.5px] text-slate-400">
+          敵6体: ${escapeHtml((l.oppTeam || []).join(' / ') || '-')}
+        </div>
+        ${(l.tag1 || l.tag2 || targetP) ? `
+          <div class="flex flex-wrap gap-1">
+            ${[l.tag1, l.tag2].filter(Boolean).map(t => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-amber-200 text-[10px] font-bold">${escapeHtml(t)}</span>`).join('')}
+            ${targetP ? `<span class="px-1.5 py-0.5 rounded ${l.issueResolved ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-900 text-amber-100'} text-[10px] font-bold">${l.issueResolved ? '✅解決済:' : '📌宿題:'}${escapeHtml(targetP.name)}</span>` : ''}
+          </div>
+        ` : ''}
+        ${l.memo ? `<div class="text-[11px] text-slate-200 bg-slate-950 rounded-lg px-2.5 py-1.5 border border-slate-800">${escapeHtml(l.memo)}</div>` : ''}
+        <div class="flex justify-end gap-1.5 pt-1">
+          ${l.issueTargetId && !l.issueResolved ? `<button onclick="markIssueResolved('${escapeHtml(l.matchId)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-900/80 text-emerald-200 text-[10.5px] font-bold border border-emerald-600/50">✅ 課題解決</button>` : ''}
+          <button onclick="verifyLogInLab('${escapeHtml(l.matchId)}')" class="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-[10.5px] font-extrabold border border-sky-400">
+            🔬 この対面をラボで検証
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function setLogWinLose(wl) {
+  STATE.logDraft.winLose = wl;
+  ['WIN','LOSE'].forEach(k => {
+    document.getElementById('logWlBtn-' + k).className = k === wl
+      ? `py-2 rounded-lg text-xs font-extrabold ${k==='WIN'?'bg-emerald-600':'bg-rose-600'} text-white`
+      : 'py-2 rounded-lg text-xs font-extrabold text-slate-400';
+  });
+}
+function setLogLeadRes(lr) {
+  STATE.logDraft.leadResult = lr;
+  ['出し勝ち','五分','出し負け'].forEach(k => {
+    document.getElementById('logLrBtn-' + k).className = k === lr
+      ? 'py-2 rounded-lg text-[10.5px] font-extrabold bg-amber-600 text-white'
+      : 'py-2 rounded-lg text-[10.5px] font-extrabold text-slate-400';
+  });
+}
+function onLogPartyChange(ptId) {
+  STATE.logDraft.ptId = ptId;
+  STATE.logDraft.selfPicked = [false,false,false,false,false,false];
+  STATE.logDraft.selfLeadIdx = 0;
+  renderLogTab();
+}
+function toggleLogSelfPick(idx) {
+  const cur = STATE.logDraft.selfPicked;
+  if (!cur[idx] && cur.filter(Boolean).length >= 3) { showToast('自軍選出は最大3体までです', 'warn'); return; }
+  cur[idx] = !cur[idx];
+  renderLogTab();
+}
+function setLogSelfLead(idx) { STATE.logDraft.selfLeadIdx = idx; STATE.logDraft.selfPicked[idx] = true; renderLogTab(); }
+function toggleLogOppPick(idx) {
+  if (!STATE.logDraft.oppTeam[idx]) return;
+  const cur = STATE.logDraft.oppPicked;
+  if (!cur[idx] && cur.filter(Boolean).length >= 3) { showToast('相手選出は最大3体までです', 'warn'); return; }
+  cur[idx] = !cur[idx];
+  renderLogTab();
+}
+function setLogOppLead(idx) { STATE.logDraft.oppLeadIdx = idx; STATE.logDraft.oppPicked[idx] = true; renderLogTab(); }
+function toggleLogTag(tg) {
+  const arr = STATE.logDraft.tags;
+  const i = arr.indexOf(tg);
+  if (i !== -1) arr.splice(i, 1);
+  else { if (arr.length >= 2) arr.shift(); arr.push(tg); }
+  renderLogTab();
+}
+
+function resolvePokemonNameClean(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const kata = hiraToKata(s);
+  const zNames = Object.keys(STATE.masters.zukanMap || {});
+  const metaNames = [...new Set((STATE.masters.metaList || []).map(m => m.name))];
+  if (zNames.includes(s)) return s;
+  if (zNames.includes(kata)) return kata;
+  const pMeta = metaNames.find(n => n.startsWith(kata));
+  if (pMeta) return pMeta;
+  const pAll = zNames.find(n => n.startsWith(kata));
+  return pAll || kata;
+}
+
+function applyLogOppBulk() {
+  const raw = document.getElementById('logOppBulkInput').value.trim();
+  if (!raw) return;
+  const tokens = raw.split(/[\s、,，・/\n\r]+/).filter(Boolean).slice(0, 6);
+  STATE.logDraft.oppTeam = Array.from({length:6}, (_, i) => tokens[i] ? resolvePokemonNameClean(tokens[i]) : '');
+  STATE.logDraft.oppPicked = [true, false, false, false, false, false];
+  STATE.logDraft.oppLeadIdx = 0;
+  document.getElementById('logOppBulkInput').value = '';
+  renderLogTab();
+  showToast(`相手${tokens.length}体を反映しました（タップで選出・🚩で先発を指定）`);
+}
+
+async function submitNewBattleLog() {
+  const d = STATE.logDraft;
+  const pts = STATE.user.partyList || [];
+  const activePt = pts.find(p => p.id === d.ptId) || pts[0];
+  const tList = STATE.user.trainedList || [];
+  const ptMembers = activePt ? activePt.memberIds.map(id => tList.find(p => p.id === id)).filter(Boolean) : tList.slice(0, 6);
+
+  const selfLead = ptMembers[d.selfLeadIdx]?.name || '';
+  const selfPicks = [];
+  if (selfLead) selfPicks.push(selfLead);
+  ptMembers.forEach((p, i) => { if (d.selfPicked[i] && !selfPicks.includes(p.name)) selfPicks.push(p.name); });
+
+  const oppLead = d.oppTeam[d.oppLeadIdx] || '';
+  const oppPicks = [];
+  if (oppLead) oppPicks.push(oppLead);
+  d.oppTeam.forEach((nm, i) => { if (nm && d.oppPicked[i] && !oppPicks.includes(nm)) oppPicks.push(nm); });
+
+  const payload = {
+    season: 'Season M-9',
+    ptId: d.ptId || 'PT01',
+    selfPicks: selfPicks.slice(0, 3),
+    selfMega: 'なし',
+    oppTeam: d.oppTeam,
+    oppPicks: oppPicks.slice(0, 3),
+    oppMega: 'なし',
+    winLose: d.winLose,
+    tag1: d.tags[0] || '',
+    tag2: d.tags[1] || '',
+    memo: d.memo.trim(),
+    oppLockedTypes: d.oppLockedStr ? d.oppLockedStr.split(/[/、,\s]+/).slice(0, 3) : ['未特定','未特定','未特定'],
+    selfLead, oppLead,
+    leadResult: d.leadResult,
+    issueTargetId: d.issueTargetId || ''
+  };
+
+  try {
+    let matchId = 'M' + String((STATE.user.battleLogs || []).length + 1).padStart(4, '0');
+    if (STATE.cfg.gasUrl) {
+      showToast('💾 試合ログを保存中...', 'warn');
+      const res = await gasPost('saveBattleLog', payload);
+      if (res && res.matchId) matchId = res.matchId;
+    }
+    const now = new Date();
+    const dtStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+    STATE.user.battleLogs.unshift(Object.assign({ matchId, date: dtStr, issueResolved: false }, payload));
+
+    // 入力欄リセット
+    STATE.logDraft.oppTeam = ['','','','','',''];
+    STATE.logDraft.oppPicked = [false,false,false,false,false,false];
+    STATE.logDraft.selfPicked = [false,false,false,false,false,false];
+    STATE.logDraft.tags = [];
+    STATE.logDraft.issueTargetId = '';
+    STATE.logDraft.oppLockedStr = '';
+    STATE.logDraft.memo = '';
+    document.getElementById('logMemoField').value = '';
+    document.getElementById('logOppLockedNote').value = '';
+
+    saveLocalCache();
+    renderLogTab();
+    showToast(`✅ 試合 ${matchId}（${payload.winLose}）を保存しました！`);
+  } catch (err) {
+    showToast('ログ保存エラー: ' + err.message, 'error');
+  }
+}
+
+async function markIssueResolved(matchId) {
+  const hit = (STATE.user.battleLogs || []).find(l => l.matchId === matchId);
+  if (!hit) return;
+  try {
+    if (STATE.cfg.gasUrl) await gasPost('resolveLogTask', { matchId, resolved: true });
+    hit.issueResolved = true;
+    saveLocalCache();
+    renderAllTabs();
+    showToast(`✅ ${matchId} の調整課題を解決済にしました！`);
+  } catch (err) {
+    showToast('更新エラー: ' + err.message, 'error');
+  }
+}
+
+function toggleLogUnresolvedOnly() {
+  STATE.logUnresolvedOnly = !STATE.logUnresolvedOnly;
+  const btn = document.getElementById('logUnresolvedFilterBtn');
+  btn.className = STATE.logUnresolvedOnly
+    ? 'px-2.5 py-1 rounded-lg text-[11px] font-extrabold border bg-amber-600 text-white border-amber-300'
+    : 'px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-slate-900 text-slate-300 border-slate-700';
+  renderLogTab();
+}
+
+/**
+ * 振り返りログから「🔬 この対面をラボで検証」1タップで育成ラボへ再現展開！
+ */
+function verifyLogInLab(matchId) {
+  const l = (STATE.user.battleLogs || []).find(x => x.matchId === matchId);
+  if (!l) return;
+  const tList = STATE.user.trainedList || [];
+  let selfP = l.issueTargetId ? tList.find(p => p.id === l.issueTargetId) : null;
+  if (!selfP && l.selfLead) selfP = tList.find(p => p.name === l.selfLead);
+  if (!selfP && l.selfPicks && l.selfPicks[0]) selfP = tList.find(p => p.name === l.selfPicks[0]);
+  if (!selfP) selfP = tList[0];
+  if (!selfP) { showToast('検証する自軍個体が見つかりません', 'warn'); return; }
+
+  loadPokemonIntoLab(selfP, false);
+  // 相手の選出ポケモンを未登録なら自動でマイ仮想敵ボードの先頭へ追加
+  const oppTargets = [l.oppLead, ...(l.oppPicks || [])].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
+  oppTargets.reverse().forEach(oName => {
+    if (!STATE.labEnemies.some(e => e.name === oName)) {
+      const mHit = (STATE.masters.metaList || []).find(m => m.name === oName);
+      if (mHit) {
+        const tm = (mHit.topMoves || []).slice(0, 10);
+        STATE.labEnemies.unshift({
+          uid: STATE.nextEnemyUid++, name: mHit.name, form: mHit.form, nature: mHit.nature,
+          pts: Object.assign({H:0,A:0,B:0,C:0,D:0,S:0}, mHit.pts), ability: mHit.ability, item: mHit.item,
+          topMoves: tm, selectedMoves: tm.slice(0, 3).map(x => x.name),
+          atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName: tm[0]?.name || '', editorOpen:false
+        });
+      } else {
+        const z = (STATE.masters.zukanMap || {})[oName] || {};
+        STATE.labEnemies.unshift({
+          uid: STATE.nextEnemyUid++, name: oName, form: '試合再現', nature: 'ようき',
+          pts: {H:2,A:32,B:0,C:0,D:0,S:32}, ability: z.abil1 || '', item: '',
+          topMoves: [], selectedMoves: ['じしん'],
+          atkRank:0, defRank:0, atkGoal:'none', atkGoalMoveIdx:0, defGoal:'none', defGoalMoveName:'じしん', editorOpen:false
+        });
+      }
+    }
+  });
+
+  STATE.labEnemyMode = 'board';
+  switchMainTab('lab');
+  showToast(`🔬 ${selfP.name} × ${oppTargets.join('・')} の対面をラボに再現しました！`);
+}
+
+async function exportNotebookLmReport() {
+  if (!STATE.cfg.gasUrl) {
+    showToast('先に右上の「⚙️ 設定」からGAS URLを接続してください', 'warn');
+    return;
+  }
+  const btn = document.getElementById('notebookExportBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ 生成中...';
+  try {
+    const res = await gasPost('exportNotebookLm', {});
+    if (res && res.docUrl) {
+      document.getElementById('notebookDocAnchor').href = res.docUrl;
+      document.getElementById('notebookDocLinkArea').classList.remove('hidden');
+      showToast(`📄 NotebookLM用レポートを更新しました（累計${res.totalGames}戦）`);
+    }
+  } catch (err) {
+    showToast('ドキュメント更新失敗: ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '📄 Doc更新';
+  }
+}
+
+function copyRecentLogsForGemini() {
+  const logs = (STATE.user.battleLogs || []).slice(0, 10);
+  const pts = STATE.user.partyList || [];
+  const tMap = {};
+  (STATE.user.trainedList || []).forEach(p => { tMap[p.id] = p; });
+  const ptLines = pts.slice(0, 2).map(pt =>
+    `■ ${pt.name}: ` + pt.memberIds.map(id => tMap[id] ? `${tMap[id].name}(${tMap[id].nature}/${tMap[id].item||'無'})` : '').filter(Boolean).join(', ')
+  ).join('\n');
+  const logLines = logs.map(l =>
+    `[${l.matchId} ${l.winLose}] 初手:${l.selfLead} vs ${l.oppLead}(${l.leadResult}) | 敵6:${(l.oppTeam||[]).join(',')} | タグ:${[l.tag1,l.tag2].filter(Boolean).join('/')} | メモ:${l.memo||'-'}`
+  ).join('\n');
+
+  const prompt =
+`【Pokemon Champions 対戦振り返り＆相手目線分析依頼】
+${ptLines}
+
+【直近${logs.length}戦の記録】
+${logLines}
+
+【AIへの相談】
+1. 相手の先発・選出傾向から、相手視点でこちらの構築はどう見えていて誰が重く映っていそうか分析してください。
+2. ダメージ不足・耐久不足のメモから、優先して66pt配分や技を見直すべき個体を提案してください。`;
+  copyTextFallback(prompt, '📋 Gemini振り返り用テキストをコピーしました！');
+}
+
+// ============================================================================
+// 13. 起動シーケンス
+// ============================================================================
+window.onload = () => {
+  loadLocalCache();
+  initAfterDataLoad();
+  // GAS URL設定済なら裏側で最新の育成データ・ログだけ自動取得（マスタはキャッシュで0.1秒起動）
+  if (STATE.cfg.gasUrl) {
+    gasGet('userdata').then(res => {
+      if (res && res.data) {
+        STATE.user = res.data;
+        saveLocalCache();
+        initAfterDataLoad();
+      }
+    }).catch(() => {});
+  }
+};
+</script>
+</body>
+</html>
