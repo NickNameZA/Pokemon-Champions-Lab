@@ -3511,6 +3511,21 @@ function renderVirtualEnemyBoard(selfCtx) {
       </div>
     ` : '';
 
+    // 仮想敵プリセット（上位3型ワンタップ切替：努力値・性格・持ち物）
+    const enemyPresets = getVirtualEnemyPresets(en, enCtx);
+    const rankMarks = ['①', '②', '③'];
+    const presetsHtml = enemyPresets.length > 0 ? `
+      <div class="flex flex-wrap items-center gap-1 pt-0.5">
+        <span class="text-[10px] text-amber-300 font-bold shrink-0">📊型:</span>
+        ${enemyPresets.map((pr, pIdx) => {
+          const isAct = isVirtualEnemyPresetActive(en, pr);
+          const ptFull = `H${pr.pts.H||0}-A${pr.pts.A||0}-B${pr.pts.B||0}-C${pr.pts.C||0}-D${pr.pts.D||0}-S${pr.pts.S||0}`;
+          const tip = `${pr.form || pr.label} / ${pr.nature} / ${ptFull}${pr.keepItem ? '（持ち物維持）' : ' / ' + (pr.item || '持ち物なし')}`;
+          return `<button type="button" data-action="enemy-preset" data-uid="${en.uid}" data-preset-idx="${pIdx}" title="${escapeHtml(tip)}" class="px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${isAct ? 'bg-amber-900 text-amber-100 border-amber-400 shadow-sm' : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'}">${rankMarks[pIdx] || (pIdx + 1) + '.'} ${escapeHtml(pr.label)}</button>`;
+        }).join('')}
+      </div>
+    ` : '';
+
     // 採用技チップ（追加した11個目以降の技も切れずに表示）
     const suggestedMoves = topMoves.length === 0 ? suggestRepresentativeMovesForEnemy(enCtx) : [];
     const enemyMovePool = topMoves.length > 0
@@ -3566,6 +3581,7 @@ function renderVirtualEnemyBoard(selfCtx) {
             </div>
             <div class="text-[11px] font-mono text-slate-400">H${enCtx.stats.H}-A${enCtx.stats.A}-B${enCtx.stats.B}-C${enCtx.stats.C}-D${enCtx.stats.D}-S${enCtx.effS} ｜ ${sBadge}</div>
             ${megaToggleHtml}
+            ${presetsHtml}
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button type="button" onclick="fetchSingleEnemyFromCbdApi(${en.uid})" aria-label="最新型をAPIから取得" class="min-w-[32px] min-h-[32px] px-2 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-700 text-xs font-bold" title="公認APIから最新型・技TOP10を取得">🌐</button>
@@ -3641,6 +3657,138 @@ function renderVirtualEnemyBoard(selfCtx) {
   }).join('');
 
   updateLabMobilePinnedBar(selfCtx, firstSummary);
+}
+
+function formatPresetSpreadShort(pts) {
+  const p = pts || {};
+  const major = ['H','A','B','C','D','S'].filter(k => (Number(p[k]) || 0) >= 16);
+  if (major.length >= 2) return major.join('');
+  const nonZero = ['H','A','B','C','D','S'].filter(k => (Number(p[k]) || 0) > 0);
+  return nonZero.length ? nonZero.map(k => `${k}${p[k]}`).join('-') : '無振り';
+}
+
+function getVirtualEnemyPresets(en, enCtx) {
+  const presets = [];
+  const seenFull = new Set();
+  const seenSpreadNat = new Set();
+  const addPreset = (pr) => {
+    if (presets.length >= 3 || !pr || !pr.pts) return;
+    const p = { H:Number(pr.pts.H)||0, A:Number(pr.pts.A)||0, B:Number(pr.pts.B)||0, C:Number(pr.pts.C)||0, D:Number(pr.pts.D)||0, S:Number(pr.pts.S)||0 };
+    const nat = pr.nature || 'ようき';
+    const baseSig = `${nat}|${p.H},${p.A},${p.B},${p.C},${p.D},${p.S}`;
+    const fullSig = `${baseSig}|${pr.keepItem ? '*' : (pr.item || '')}`;
+    if (seenFull.has(fullSig)) return;
+    if (pr.source === 'archetype' && seenSpreadNat.has(baseSig)) return;
+    const dupSpreadNat = seenSpreadNat.has(baseSig);
+    seenFull.add(fullSig);
+    seenSpreadNat.add(baseSig);
+    const pctM = String(pr.form || '').match(/\(([\d.]+%)\)/);
+    const spreadTag = formatPresetSpreadShort(p);
+    let label = pr.label || `${nat} ${spreadTag}${pctM ? ' ' + pctM[1] : ''}`;
+    if (!pr.keepItem && pr.item && dupSpreadNat && !label.includes(pr.item)) {
+      label += `・${pr.item.slice(0, 5)}`;
+    }
+    presets.push({
+      label,
+      form: pr.form || `${nat}${spreadTag}`,
+      nature: nat,
+      pts: p,
+      item: pr.item || '',
+      ability: pr.ability || '',
+      keepItem: Boolean(pr.keepItem),
+      source: pr.source || 'meta'
+    });
+  };
+
+  // 1) 個体別にCBD APIから取得済みの上位3型
+  if (Array.isArray(en.presets)) {
+    en.presets.forEach(pr => addPreset(Object.assign({ source: 'api' }, pr)));
+  }
+
+  // 2) 環境メタマスタ (metaList) 内の同種族エントリー（上位3型まで）
+  (STATE.masters.metaList || []).filter(m => m.name === en.name).forEach(m => {
+    addPreset({
+      form: m.form,
+      nature: m.nature,
+      pts: m.pts,
+      item: m.item || '',
+      ability: m.ability || '',
+      keepItem: false,
+      source: 'meta'
+    });
+  });
+
+  // 3) 上位3型に満たない分を種族値に応じた定番型で補完（持ち物は維持）
+  if (presets.length < 3) {
+    const b = (enCtx && enCtx.actBase) ? enCtx.actBase : (lookupZukan(en.name) || { H:80,A:100,B:80,C:100,D:80,S:80 });
+    const archs = [];
+    if ((b.C || 0) >= (b.A || 0) + 10) {
+      if ((b.S || 0) >= 75) {
+        archs.push({ form:'最速CS', label:'おくびょう CS', nature:'おくびょう', pts:{H:2,A:0,B:0,C:32,D:0,S:32} });
+        archs.push({ form:'準速CS', label:'ひかえめ CS', nature:'ひかえめ', pts:{H:2,A:0,B:0,C:32,D:0,S:32} });
+        archs.push({ form:'火力HC', label:'ひかえめ HC', nature:'ひかえめ', pts:{H:32,A:0,B:0,C:32,D:2,S:0} });
+        archs.push({ form:'物理受けHB', label:'ずぶとい HB', nature:'ずぶとい', pts:{H:32,A:0,B:32,C:0,D:2,S:0} });
+      } else {
+        archs.push({ form:'火力HC', label:'ひかえめ HC', nature:'ひかえめ', pts:{H:32,A:0,B:0,C:32,D:2,S:0} });
+        archs.push({ form:'物理受けHB', label:'ずぶとい HB', nature:'ずぶとい', pts:{H:32,A:0,B:32,C:0,D:2,S:0} });
+        archs.push({ form:'特防受けHD', label:'おだやか HD', nature:'おだやか', pts:{H:32,A:0,B:2,C:0,D:32,S:0} });
+        archs.push({ form:'最速CS', label:'おくびょう CS', nature:'おくびょう', pts:{H:2,A:0,B:0,C:32,D:0,S:32} });
+      }
+    } else if ((b.A || 0) >= (b.C || 0) + 10) {
+      if ((b.S || 0) >= 75) {
+        archs.push({ form:'最速AS', label:'ようき AS', nature:'ようき', pts:{H:2,A:32,B:0,C:0,D:0,S:32} });
+        archs.push({ form:'意地AS', label:'いじっぱり AS', nature:'いじっぱり', pts:{H:2,A:32,B:0,C:0,D:0,S:32} });
+        archs.push({ form:'意地HA', label:'いじっぱり HA', nature:'いじっぱり', pts:{H:32,A:32,B:0,C:0,D:2,S:0} });
+        archs.push({ form:'物理受けHB', label:'わんぱく HB', nature:'わんぱく', pts:{H:32,A:0,B:32,C:0,D:2,S:0} });
+      } else {
+        archs.push({ form:'意地HA', label:'いじっぱり HA', nature:'いじっぱり', pts:{H:32,A:32,B:0,C:0,D:2,S:0} });
+        archs.push({ form:'物理受けHB', label:'わんぱく HB', nature:'わんぱく', pts:{H:32,A:0,B:32,C:0,D:2,S:0} });
+        archs.push({ form:'特防受けHD', label:'しんちょう HD', nature:'しんちょう', pts:{H:32,A:0,B:2,C:0,D:32,S:0} });
+        archs.push({ form:'最速AS', label:'ようき AS', nature:'ようき', pts:{H:2,A:32,B:0,C:0,D:0,S:32} });
+      }
+    } else {
+      archs.push({ form:'最速AS', label:'ようき AS', nature:'ようき', pts:{H:2,A:32,B:0,C:0,D:0,S:32} });
+      archs.push({ form:'最速CS', label:'おくびょう CS', nature:'おくびょう', pts:{H:2,A:0,B:0,C:32,D:0,S:32} });
+      archs.push((b.C || 0) >= (b.A || 0)
+        ? { form:'物理受けHB', label:'ずぶとい HB', nature:'ずぶとい', pts:{H:32,A:0,B:32,C:0,D:2,S:0} }
+        : { form:'物理受けHB', label:'わんぱく HB', nature:'わんぱく', pts:{H:32,A:0,B:32,C:0,D:2,S:0} });
+      archs.push((b.C || 0) >= (b.A || 0)
+        ? { form:'火力HC', label:'ひかえめ HC', nature:'ひかえめ', pts:{H:32,A:0,B:0,C:32,D:2,S:0} }
+        : { form:'意地HA', label:'いじっぱり HA', nature:'いじっぱり', pts:{H:32,A:32,B:0,C:0,D:2,S:0} });
+    }
+    archs.forEach(a => addPreset(Object.assign({ keepItem: true, source: 'archetype' }, a)));
+  }
+
+  return presets.slice(0, 3);
+}
+
+function isVirtualEnemyPresetActive(en, pr) {
+  if (!en || !pr) return false;
+  if ((en.nature || '') !== (pr.nature || '')) return false;
+  const ep = en.pts || {}, pp = pr.pts || {};
+  const samePts = ['H','A','B','C','D','S'].every(k => (Number(ep[k])||0) === (Number(pp[k])||0));
+  if (!samePts) return false;
+  if (!pr.keepItem && (en.item || '') !== (pr.item || '')) return false;
+  return true;
+}
+
+function applyVirtualEnemyPreset(uid, presetIdx) {
+  const en = STATE.labEnemies.find(e => e.uid === uid);
+  if (!en) return;
+  const presets = getVirtualEnemyPresets(en, getEnemyContext(en));
+  const pr = presets[presetIdx];
+  if (!pr) return;
+  en.nature = pr.nature;
+  en.pts = Object.assign({ H:0,A:0,B:0,C:0,D:0,S:0 }, pr.pts);
+  en.form = pr.form || pr.label;
+  if (!pr.keepItem) {
+    en.item = pr.item || '';
+    if (pr.ability) en.ability = pr.ability;
+    if (en.megaOverride !== 'auto' && resolveMegaForm(en.name, en.item)) {
+      en.megaOverride = 'auto';
+    }
+  }
+  renderLabTab();
 }
 
 function setVirtualEnemyMega(uid, megaFormName) {
@@ -4053,7 +4201,11 @@ function parseCbdBattleJson(json, fallbackJaName, rankNum) {
   const items = byCat.item.slice(0, 6).map(x => ({ name: translateEnToJa('item', x.raw), pct: x.pct }));
   const abils = byCat.ability.slice(0, 3).map(x => ({ name: translateEnToJa('ability', x.raw), pct: x.pct }));
   const nats  = byCat.nature.slice(0, 6).map(x => ({ name: translateEnToJa('nature', x.raw), pct: x.pct }));
-  const spreads = byCat.spread.map(x => ({ pts: parseCbdSpreadString(x.raw), pct: x.pct })).filter(x => x.pts).slice(0, 3);
+  const spreads = byCat.spread.map(x => {
+    const natM = String(x.raw || '').trim().match(/^([A-Za-z]+)\s*:/);
+    const explicitNat = natM ? translateEnToJa('nature', natM[1]) : '';
+    return { pts: parseCbdSpreadString(x.raw), pct: x.pct, explicitNat: NATURES[explicitNat] ? explicitNat : '' };
+  }).filter(x => x.pts).slice(0, 3);
 
   const pickNat = (pts) => {
     const valid = nats.map(x => x.name).filter(n => Boolean(NATURES[n]));
@@ -4073,7 +4225,7 @@ function parseCbdBattleJson(json, fallbackJaName, rankNum) {
 
   if (spreads.length === 0) {
     const z = lookupZukan(jaName) || { A:100, C:100 };
-    spreads.push({ pts: z.C > z.A ? {H:2,A:0,B:0,C:32,D:0,S:32} : {H:2,A:32,B:0,C:0,D:0,S:32}, pct:'' });
+    spreads.push({ pts: z.C > z.A ? {H:2,A:0,B:0,C:32,D:0,S:32} : {H:2,A:32,B:0,C:0,D:0,S:32}, pct:'', explicitNat:'' });
   }
 
   return spreads.map((sp, idx) => {
@@ -4082,7 +4234,7 @@ function parseCbdBattleJson(json, fallbackJaName, rankNum) {
     return {
       name: jaName,
       form: `${rankNum ? rankNum + '位_' : ''}${topKeys}${sp.pct ? '(' + sp.pct + ')' : ''}`,
-      nature: pickNat(sp.pts),
+      nature: sp.explicitNat || pickNat(sp.pts),
       pts: sp.pts,
       ability: abils[0]?.name || (lookupZukan(jaName)?.abil1 || ''),
       item: itemName,
@@ -4127,9 +4279,17 @@ async function fetchSingleEnemyFromCbdApi(uid, silent = false) {
       en.item = top.item;
       en.topMoves = top.topMoves;
       en.selectedMoves = top.topMoves.slice(0, 3).map(x => x.name);
+      en.presets = parsedList.slice(0, 3).map(sp => ({
+        form: sp.form,
+        nature: sp.nature,
+        pts: Object.assign({ H:0,A:0,B:0,C:0,D:0,S:0 }, sp.pts),
+        item: sp.item || '',
+        ability: sp.ability || '',
+        source: 'api'
+      }));
       if (!en.defGoalMoveName && top.topMoves[0]) en.defGoalMoveName = top.topMoves[0].name;
       renderLabTab();
-      if (!silent) showToast(`✅ ${en.name} の最新型（技${top.topMoves.length}種・${top.item || '持物なし'}）を反映しました！`);
+      if (!silent) showToast(`✅ ${en.name} の最新型（上位${en.presets.length}型・技${top.topMoves.length}種）を反映しました！`);
     }
   } catch (err) {
     if (en.form === '最新型取得中...') en.form = 'カスタム';
@@ -4904,6 +5064,8 @@ function bindDelegatedEvents() {
       if (el.dataset.matchId) resolveLogIssue(el.dataset.matchId, el.dataset.resolved === 'true');
     } else if (act === 'enemy-mega') {
       setVirtualEnemyMega(Number(el.dataset.uid), el.dataset.form || '');
+    } else if (act === 'enemy-preset') {
+      applyVirtualEnemyPreset(Number(el.dataset.uid), Number(el.dataset.presetIdx));
     } else if (act === 'enemy-move') {
       toggleVirtualEnemyMove(Number(el.dataset.uid), el.dataset.move || '');
     } else if (act === 'toggle-multi-enemy') {
